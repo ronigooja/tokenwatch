@@ -238,16 +238,15 @@ public struct SnapshotCoin: Codable, Sendable, Hashable, Identifiable {
     public let snapshotCount: Int
 }
 
-/// `pricingIds` and `balanceMin` are decoded for interpretation only; pricing IDs are never displayed.
+/// `pricingIds` are decoded for interpretation only; pricing IDs are never displayed.
 public struct Snapshot: Codable, Sendable, Identifiable {
     private enum CodingKeys: String, CodingKey {
-        case id, createdAt, lookback = "interval", balanceMin, pricingIds, truncated
+        case id, createdAt, lookback = "interval", pricingIds, truncated
     }
 
     public let id: Int
     public let createdAt: Date
     public let lookback: Lookback
-    public let balanceMin: Double?
     public let pricingIds: [String]?
     public let truncated: Bool
 }
@@ -267,13 +266,12 @@ public struct SnapshotRow: Codable, Sendable, Identifiable {
 
 public struct SnapshotDetail: Codable, Sendable, Identifiable {
     private enum CodingKeys: String, CodingKey {
-        case id, createdAt, lookback = "interval", balanceMin, pricingIds, truncated, rows
+        case id, createdAt, lookback = "interval", pricingIds, truncated, rows
     }
 
     public let id: Int
     public let createdAt: Date
     public let lookback: Lookback
-    public let balanceMin: Double?
     public let pricingIds: [String]?
     public let truncated: Bool
     public let rows: [SnapshotRow]

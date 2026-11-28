@@ -218,9 +218,9 @@ private let eventFixture = """
 
 private let snapshotCoinsFixture = #"[{"id":"bitcoin-fixture","symbol":"BTC","last_captured_at":"2026-01-02T03:04:05Z","snapshot_count":3},{"id":"ethereum-fixture","symbol":"ETH","last_captured_at":null,"snapshot_count":0}]"#
 
-private let snapshotListFixture = #"{"id":42,"created_at":"2026-01-02T03:04:05Z","interval":"7d","balance_min":100,"pricing_ids":["bitcoin-fixture"],"truncated":true}"#
+private let snapshotListFixture = #"{"id":42,"created_at":"2026-01-02T03:04:05Z","interval":"7d","pricing_ids":["bitcoin-fixture"],"truncated":true}"#
 
-private let snapshotDetailFixture = #"{"id":42,"created_at":"2026-01-02T03:04:05Z","interval":"7d","balance_min":100,"pricing_ids":null,"truncated":false,"rows":[{"entity_id":"owner_a","entity_name":"Owner A","entity_type":"exchange","balance_unit":5,"balance_usd":null,"prev_balance_unit":null,"prev_balance_usd":null,"token_balances":{"internal_id":"raw-1"}}]}"#
+private let snapshotDetailFixture = #"{"id":42,"created_at":"2026-01-02T03:04:05Z","interval":"7d","pricing_ids":null,"truncated":false,"rows":[{"entity_id":"owner_a","entity_name":"Owner A","entity_type":"exchange","balance_unit":5,"balance_usd":null,"prev_balance_unit":null,"prev_balance_usd":null,"token_balances":{"internal_id":"raw-1"}}]}"#
 
 final class APIClientTests: XCTestCase {
     func testSnapshotContractRequestsAndDecoding() async throws {
@@ -511,7 +511,7 @@ final class APIClientTests: XCTestCase {
     }
 
     func testSnapshotLookbackDecodesFromIntervalKey() throws {
-        let json = #"{"id":5,"created_at":"2026-01-02T03:04:05Z","interval":"30d","balance_min":null,"pricing_ids":null,"truncated":false}"#
+        let json = #"{"id":5,"created_at":"2026-01-02T03:04:05Z","interval":"30d","pricing_ids":null,"truncated":false}"#
         let snapshot = try APIClient.decoder().decode(Snapshot.self, from: Data(json.utf8))
         XCTAssertEqual(snapshot.lookback, .month)
     }
