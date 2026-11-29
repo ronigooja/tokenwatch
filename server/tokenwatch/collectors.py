@@ -67,6 +67,12 @@ def parse_balances(payload, require_totals=False):
         raise BadResponse("invalid balance payload") from exc
 
 
+def address_label(address):
+    label = address.get("arkhamLabel")
+    name = label.get("name") if isinstance(label, dict) else None
+    return name if isinstance(name, str) and name else None
+
+
 def parse_transfers(payload):
     try:
         raw_transfers = payload["transfers"]
@@ -90,6 +96,7 @@ def parse_transfers(payload):
                                       "chain": raw.get("chain") or sender.get("chain") or recipient.get("chain"),
                                       "from_address": sender.get("address"), "to_address": recipient.get("address"),
                                       "from_entity": from_entity, "to_entity": to_entity, "direction": direction,
+                                      "from_label": address_label(sender), "to_label": address_label(recipient),
                                       "usd": number(raw.get("historicalUSD", raw.get("usdValue"))), "time": stamp}
         return transfers
     except (AttributeError, KeyError, OverflowError, TypeError, ValueError) as exc:
@@ -156,7 +163,8 @@ class Collectors:
                 if existing is None:
                     if transfer_id not in new_ids:
                         continue
-                    db.add(Transfer(**data, gap=gap))
+                    db.add(Transfer(**{key: value for key, value in data.items() if key not in {"from_label", "to_label"}},
+                                    gap=gap))
                     db.flush()
                 elif gap:
                     existing.gap = True

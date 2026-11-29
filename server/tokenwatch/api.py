@@ -79,7 +79,7 @@ def add_bounds(query, column, lower, upper):
 
 
 def resource(app, path, model, request_model, response_model, *, key="id", key_type=s.Ref,
-             generated=False, validate=None, remove=None):
+             generated=False, validate=None, remove=None, validate_update=None):
     route = f"/{path}"
     item_route = f"{route}/{{resource_id}}"
     auth = [Depends(authorize)]
@@ -94,6 +94,8 @@ def resource(app, path, model, request_model, response_model, *, key="id", key_t
         current = find(db, model, resource_id) if generated else db.get(model, resource_id)
         if not current:
             current = model(**{key: resource_id})
+        if validate_update:
+            validate_update(current, body)
         values = body.model_dump()
         if validate:
             validate(db, current, values)
@@ -123,8 +125,10 @@ def resource(app, path, model, request_model, response_model, *, key="id", key_t
         return Response(status_code=204)
 
     def add(url, name, endpoint, method, schema=None, code=200):
+        responses = {409: {"description": "Existing REST-only conditions were omitted"}} if (
+            name == "put" and validate_update) else None
         app.add_api_route(url, endpoint, methods=[method], response_model=schema, status_code=code,
-                          dependencies=auth, operation_id=f"{name}_{path}")
+                          dependencies=auth, operation_id=f"{name}_{path}", responses=responses)
 
     add(route, "list", list_items, "GET", list[response_model])
     add(item_route, "get", get_item, "GET", response_model)
@@ -152,6 +156,13 @@ def validate_job(db, current, values):
 
 def validate_subscription(db, current, values):
     find(db, Coin, current.coin_id)
+
+
+def validate_rule_update(current, body):
+    omitted = [field for field in s.REST_ONLY_RULE_CONDITIONS
+               if current.conditions.get(field) is not None and field not in body.conditions.model_fields_set]
+    if omitted:
+        raise HTTPException(409, "Include existing rule conditions or set them to null explicitly: " + ", ".join(omitted))
 
 
 def reclassify_catalog(db):
@@ -254,7 +265,7 @@ def create_app(settings=None, upstream=None, *, catalog_transport=None, run_sche
     resource(app, "subscriptions", Subscription, s.SubscriptionInput, s.SubscriptionOut,
              key="coin_id", key_type=s.CoinRef, validate=validate_subscription)
     resource(app, "jobs", Job, s.JobInput, s.JobOut, generated=True, key_type=int, validate=validate_job)
-    resource(app, "rules", Rule, s.RuleInput, s.RuleOut, generated=True, key_type=int)
+    resource(app, "rules", Rule, s.RuleInput, s.RuleOut, generated=True, key_type=int, validate_update=validate_rule_update)
 
     @app.get("/coins", response_model=list[s.CoinOut], dependencies=auth, operation_id="list_coins")
     def list_coins(db: DB, status: s.CoinStatus | None = None,
