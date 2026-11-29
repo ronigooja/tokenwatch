@@ -711,6 +711,9 @@
               }
             }
           },
+          "409": {
+            "description": "Existing REST-only conditions were omitted"
+          },
           "422": {
             "description": "Validation Error",
             "content": {
@@ -4047,6 +4050,77 @@
               }
             ],
             "title": "Min Balance Change Pct"
+          },
+          "min_usd_exclusive": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0,
+                "description": "Require the USD value to be strictly greater than this threshold."
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Usd Exclusive"
+          },
+          "to_labels_include": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array",
+                "description": "Match one exact, case-sensitive recipient address label."
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "To Labels Include"
+          },
+          "from_entities_exclude": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array",
+                "description": "Reject any of these exact sender entity IDs."
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "From Entities Exclude"
+          },
+          "from_labels_exclude": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array",
+                "description": "Reject any of these exact, case-sensitive sender address labels."
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "From Labels Exclude"
+          },
+          "transfer_after_unix": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0,
+                "description": "Require a transfer block timestamp strictly after this Unix time in seconds."
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Transfer After Unix"
           }
         },
         "additionalProperties": false,

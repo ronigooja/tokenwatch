@@ -1,5 +1,5 @@
 import json
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -24,10 +24,22 @@ def matches(conditions: dict, coin_id: str, data: dict) -> bool:
         return False
     if conditions.get("direction") and conditions["direction"] != data.get("direction"):
         return False
+    if conditions.get("to_labels_include") and data.get("to_label") not in conditions["to_labels_include"]:
+        return False
+    if data.get("from_entity") in (conditions.get("from_entities_exclude") or ()):
+        return False
+    if data.get("from_label") in (conditions.get("from_labels_exclude") or ()):
+        return False
     for condition, field in (("min_usd", "usd"), ("min_balance_change_pct", "balance_change_pct")):
         threshold = conditions.get(condition)
         if threshold is not None and (data.get(field) is None or abs(data[field]) < threshold):
             return False
+    threshold = conditions.get("min_usd_exclusive")
+    if threshold is not None and (data.get("usd") is None or data["usd"] <= threshold):
+        return False
+    cutoff = conditions.get("transfer_after_unix")
+    if cutoff is not None and (not data.get("time") or datetime.fromisoformat(data["time"]).timestamp() <= cutoff):
+        return False
     return True
 
 

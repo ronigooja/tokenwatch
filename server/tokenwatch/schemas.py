@@ -219,6 +219,10 @@ class JobOut(JobInput):
     last_error: str | None
 
 
+TRANSFER_RULE_CONDITIONS = ("to_labels_include", "from_entities_exclude", "from_labels_exclude", "transfer_after_unix")
+REST_ONLY_RULE_CONDITIONS = ("min_usd_exclusive", *TRANSFER_RULE_CONDITIONS)
+
+
 class RuleConditions(Schema):
     coins_include: list[CoinRef] | None = None
     coins_exclude: list[CoinRef] | None = None
@@ -227,6 +231,21 @@ class RuleConditions(Schema):
     direction: TransferDirection | Literal["increase", "decrease"] | None = None
     min_usd: NonNegative | None = None
     min_balance_change_pct: NonNegative | None = None
+    min_usd_exclusive: Annotated[
+        NonNegative, Field(description="Require the USD value to be strictly greater than this threshold.")
+    ] | None = None
+    to_labels_include: Annotated[
+        list[str], Field(description="Match one exact, case-sensitive recipient address label.")
+    ] | None = None
+    from_entities_exclude: Annotated[
+        list[str], Field(description="Reject any of these exact sender entity IDs.")
+    ] | None = None
+    from_labels_exclude: Annotated[
+        list[str], Field(description="Reject any of these exact, case-sensitive sender address labels.")
+    ] | None = None
+    transfer_after_unix: Annotated[
+        NonNegative, Field(description="Require a transfer block timestamp strictly after this Unix time in seconds.")
+    ] | None = None
 
 
 class RuleInput(Schema):
@@ -246,6 +265,9 @@ class RuleInput(Schema):
             raise ValueError("direction does not match trigger source")
         if self.source == "transfer" and self.conditions.min_balance_change_pct is not None:
             raise ValueError("balance change threshold requires a balance_diff rule")
+        if self.source != "transfer" and any(getattr(self.conditions, field) is not None
+                                             for field in TRANSFER_RULE_CONDITIONS):
+            raise ValueError("address conditions and transfer cutoff require a transfer rule")
         return self
 
 

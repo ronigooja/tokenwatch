@@ -23,6 +23,12 @@ Python server on a Linux host; SwiftUI macOS client. Upstream data is documented
 
 Scheduler → browser pool → collectors → store → rule engine → events → API/WebSocket → client.
 
+## Transfer rules
+
+Authenticated `POST /rules` and `PUT /rules/{resource_id}` accept `min_usd_exclusive` (USD must be strictly greater), `to_labels_include`, `from_entities_exclude`, `from_labels_exclude`, and `transfer_after_unix` under `conditions`. Labels and sender entity IDs use exact, case-sensitive matching. Missing recipient labels do not match a label inclusion; missing sender labels or entity IDs do not trigger an exclusion. An unattributed sender may still belong to an excluded entity. [Arkham field mapping](arkham-upstream.md#transfer-fields-used) applies at collection time; labels are included in matching event data, not stored in transfer history.
+
+Set `transfer_after_unix` to the intended activation time (Unix seconds) to exclude transfers at or before that time, including unseen transfers from the first poll. Rule changes do not replay stored transfers. A `PUT` that omits any already configured REST-only condition above returns `409`; use an explicit `null` to clear it. The macOS rule editor does not expose these fields.
+
 ## WebSocket messages
 
 `/ws/events` uses the same bearer authentication as REST. Each JSON frame is `{"type":"…","data":{…}}`; clients ignore unknown types. `event` contains an `EventOut` selected by `Event.push`, in event ID order, with the existing push log. `account` contains the full `GET /accounts` object, including managed credentials; authenticated REST already exposes those credentials. It is sent on creation and changes to status, pause reason, failures, cached session status, or managed configuration, but not on changes solely to request timing or cache timestamp. `account_deleted` contains `{"id":"…"}`. `resync` contains `{}` and indicates a connection lost messages when its bounded queue overflowed.

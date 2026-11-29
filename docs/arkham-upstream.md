@@ -44,7 +44,7 @@ For account gate, status cache, retry ordering, and matching configuration, see 
 
 ## Transfer fields used
 
-The collector reads `id`, `transactionHash`, `chain`, `fromAddress`, `toAddress` (each with `address`, `chain`, optional `arkhamEntity`), and `blockTimestamp`. Upstream transfer fields also include `arkhamLabel`, `tokenAddress`, `tokenSymbol`, `unitValue`, and `blockNumber`; the collector does not read them.
+The collector reads `id`, `transactionHash`, `chain`, `fromAddress`, `toAddress` (each with `address`, `chain`, optional `arkhamEntity.id` and `arkhamLabel.name`), and `blockTimestamp`. The [official Arkham API documentation](https://docs.intel.arkm.com/api/docs) links the [Postman collection](https://documenter.getpostman.com/view/56855106/2sBY4SLy6F), which shows `arkhamLabel` as an object nested in the address. A missing or non-string label name supplies no label evidence. The collector does not use a top-level label, entity name, `tokenAddress`, `tokenSymbol`, `unitValue`, or `blockNumber`.
 
 The server reads USD values from `historicalUSD` or `usdValue` if supplied; otherwise the USD value is unknown.
 

@@ -1,7 +1,7 @@
 import asyncio
 import json
 from collections import deque
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -523,6 +523,77 @@ def test_transfer_rules_cooldown_merge_and_filters(core):
         assert by_level["normal"].count == 1
         assert by_level["important"].count == 2
         assert by_level["important"].data["id"] == "b"
+
+
+def test_new_transfer_rule_matches_exact_address_labels_and_excludes_sender_evidence(core):
+    store, fake, clock, _, collectors = core
+    job = SimpleNamespace(coin_id="ABC", account_id="a", interval_seconds=10)
+
+    def labeled(id, usd=2001, *, recipient="Example Deposit", sender=None, sender_entity=None, seconds=2):
+        row = transfer(id, usd)
+        row["blockTimestamp"] = f"2026-01-10T00:00:{seconds:02}Z"
+        row["toAddress"]["arkhamEntity"]["name"] = "Example Deposit"
+        row["toAddress"]["arkhamLabel"] = {"name": recipient} if recipient is not None else None
+        row["fromAddress"]["arkhamLabel"] = {"name": sender} if sender is not None else None
+        if sender_entity is not None:
+            row["fromAddress"]["arkhamEntity"] = {"id": sender_entity}
+        return row
+
+    previously_seen = labeled("previously-seen", seconds=3)
+    fake.responses.append({"transfers": [previously_seen]})
+    asyncio.run(collectors.transfers(job))
+    with store.begin() as db:
+        db.add(Rule(name="Deposit", enabled=True, source="transfer", level="important", push=True, conditions={
+            "coins_include": ["ABC"], "to_labels_include": ["Example Deposit"], "min_usd_exclusive": 2000,
+            "from_entities_exclude": ["e"], "from_labels_exclude": ["Example Deposit"],
+            "transfer_after_unix": datetime.fromisoformat("2026-01-10T00:00:01Z").timestamp(),
+        }))
+    no_recipient_label = labeled("missing-label", recipient=None)
+    no_recipient_label["arkhamLabel"] = {"name": "Example Deposit"}
+    malformed_sender_label = labeled("malformed-sender-label")
+    malformed_sender_label["fromAddress"]["arkhamLabel"] = "Example Deposit"
+    no_recipient_entity = labeled("recipient-label-only")
+    no_recipient_entity["toAddress"].pop("arkhamEntity")
+    rows = [previously_seen, labeled("eligible-unattributed", 2000.01), no_recipient_entity,
+            labeled("eligible-other", sender_entity="e2", sender="Example Deposit 2"),
+            labeled("before-cutoff", seconds=0), labeled("at-cutoff", seconds=1), labeled("at-threshold", 2000),
+            labeled("negative", -3000), labeled("unknown-usd", None), no_recipient_label, malformed_sender_label,
+            labeled("wrong-case", recipient="Example deposit"), labeled("substring", recipient="Example Deposit 2"),
+            labeled("internal", sender_entity="e"), labeled("sender-deposit", sender="Example Deposit")]
+    fake.responses.extend([{"transfers": rows}, {"transfers": rows}])
+    for _ in range(2):
+        clock.value += 10
+        asyncio.run(collectors.transfers(job))
+    with store() as db:
+        assert db.scalar(select(func.count()).select_from(Transfer)) == len(rows)
+        events = {event.data["id"]: event for event in db.scalars(select(Event))}
+        assert set(events) == {"eligible-unattributed", "eligible-other", "malformed-sender-label", "recipient-label-only"}
+        assert all(event.level == "important" and event.push and event.data["to_label"] == "Example Deposit"
+                   for event in events.values())
+
+
+def test_rules_rest_preserves_advanced_conditions_against_older_editors(settings):
+    app = create_app(settings, FakeUpstream(), catalog_transport=httpx.MockTransport(lambda req: httpx.Response(500)),
+                     run_scheduler=False)
+    conditions = {"min_usd_exclusive": 2000, "to_labels_include": ["Example Deposit"], "from_entities_exclude": ["e"],
+                  "from_labels_exclude": ["Example Deposit"], "transfer_after_unix": 1768003201}
+    body = {"name": "Deposit", "enabled": True, "source": "transfer", "level": "important", "push": True,
+            "conditions": conditions}
+    with TestClient(app) as client:
+        assert client.post("/rules", json=body).status_code == 401
+        client.headers["Authorization"] = "Bearer test-token"
+        assert client.post("/rules", json={**body, "source": "balance_diff"}).status_code == 422
+        response = client.post("/rules", json=body)
+        assert response.status_code == 201
+        path = f"/rules/{response.json()['id']}"
+        assert client.put(path, json={**body, "enabled": False, "conditions": {}}).status_code == 409
+        stored = client.get(path).json()
+        assert stored["enabled"] is True
+        assert {key: stored["conditions"][key] for key in conditions} == conditions
+        update = {**body, "enabled": False, "conditions": {**conditions, "from_labels_exclude": None}}
+        response = client.put(path, json=update)
+        assert response.status_code == 200 and response.json()["enabled"] is False
+        assert response.json()["conditions"]["from_labels_exclude"] is None
 
 
 def test_api_crud_filters_and_socket(settings):
