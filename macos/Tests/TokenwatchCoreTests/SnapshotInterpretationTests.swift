@@ -21,6 +21,20 @@ final class SnapshotInterpretationTests: XCTestCase {
                  pricingIds: nil, truncated: truncated)
     }
 
+    func testNullPreviousValuesRemainUnknown() throws {
+        let json = #"{"entity_id":"x","entity_name":null,"entity_type":null,"balance_unit":3,"balance_usd":5,"prev_balance_unit":null,"prev_balance_usd":null,"token_balances":null}"#
+        let decoded = try APIClient.decoder().decode(SnapshotRow.self, from: Data(json.utf8))
+        XCTAssertNil(decoded.prevBalanceUnit)
+        XCTAssertNil(decoded.prevBalanceUsd)
+        XCTAssertNil(decoded.tokenBalances)
+        XCTAssertNil(decoded.changeUSD)
+        let zero = row("zero", units: 3, usd: 5, prevUnits: 0, prevUSD: 0)
+        for ascending in [true, false] {
+            XCTAssertEqual(SnapshotSort.rows([decoded, zero], .init(field: .previousUSD, ascending: ascending)).map(\.id), ["zero", "x"])
+            XCTAssertEqual(SnapshotSort.rows([decoded, zero], .init(field: .changeUSD, ascending: ascending)).map(\.id), ["zero", "x"])
+        }
+    }
+
     // MARK: Coin index
 
     func testIndexFiltersBySymbolOnlyAndSortsStably() {

@@ -31,14 +31,16 @@ private final class StubProtocol: URLProtocol {
             let valid = authorized && !query.contains { $0.name == "min_usd" || $0.name == "max_usd" }
             status = valid ? 200 : 401
             body = valid ? "[\(eventFixture)]" : #"{"detail":"Invalid bearer token"}"#
-        case ("GET", "/fixture/balances"):
+        case ("GET", "/fixture/snapshot-curve"):
             let ids = query.filter { $0.name == "entity_id" }.compactMap(\.value)
-            let valid = authorized && ids == ["owner_a", "owner+b"] && query.contains(.init(name: "start", value: "2026-01-02"))
+            let valid = authorized && ids == ["owner_a", "owner+b"] && url.absoluteString.contains("owner%2Bb") &&
+                query.contains(.init(name: "coin_id", value: "ABC")) &&
+                query.contains(.init(name: "start", value: "2026-01-02")) && query.contains(.init(name: "end", value: "2026-01-04"))
             status = valid ? 200 : 422
             body = valid ? """
-                {"coin_id":"ABC","days":[{"day":"2026-01-02","truncated":true}],"series":{
-                "owner_a":[{"entity_id":"owner_a","day":"2026-01-02","balance_unit":5,"balance_usd":10}],"owner+b":[]}}
-                """ : #"{"detail":"Invalid balance request"}"#
+                {"coin_id":"ABC","days":[{"day":"2026-01-02","truncated":true},{"day":"2026-01-03","truncated":false},{"day":"2026-01-04","truncated":false}],"series":{
+                "owner_a":[{"entity_id":"owner_a","entity_name":null,"day":"2026-01-02","balance_unit":5},{"entity_id":"owner_a","entity_name":null,"day":"2026-01-04","balance_unit":7}],"owner+b":[]}}
+                """ : #"{"detail":"Invalid curve request"}"#
         case ("PUT", "/fixture/events/7/read"):
             let valid = authorized && request.value(forHTTPHeaderField: "Content-Type") == "application/json" &&
                 bodyObject()?["read"] as? Bool == true
@@ -313,10 +315,11 @@ final class APIClientTests: XCTestCase {
         XCTAssertNotNil(updated.readAt)
     }
 
-    func testBalanceQueryUsesRepeatedEntityIDs() async throws {
+    func testSnapshotCurveQueryUsesRepeatedEntityIDs() async throws {
         let api = try client()
-        let filter = BalanceFilter(coinId: "ABC", entityIds: ["owner_a", "owner+b"], start: "2026-01-02")
-        let curve = try await api.balances(filter)
+        let curve = try await api.snapshotCurve(coinID: "ABC", entityIDs: ["owner_a", "owner+b"], start: "2026-01-02", end: "2026-01-04")
+        XCTAssertNil(curve.series["owner_a"]?.first?.entityName)
+        XCTAssertEqual(curve.series["owner_a"]?.map(\.day), ["2026-01-02", "2026-01-04"])
         XCTAssertEqual(curve.series["owner_a"]?.first?.entityId, "owner_a")
         XCTAssertEqual(curve.series["owner+b"]?.count, 0)
         XCTAssertEqual(curve.days.first?.truncated, true)
@@ -482,7 +485,7 @@ final class APIClientTests: XCTestCase {
         let job = try APIClient.decoder().decode(Job.self, from: Data(legacy.utf8))
         XCTAssertEqual(job.accountId, "acc-1")
         XCTAssertNil(job.waitReason)
-        let anyAccount = #"{"id":5,"kind":"daily","account_id":null,"coin_id":null,"options":{"balance_min":100},"interval_seconds":3600,"enabled":true,"next_run":1700000000.0,"wait_reason":"No active account"}"#
+        let anyAccount = #"{"id":5,"kind":"coin_catalog","account_id":null,"coin_id":null,"options":{"balance_min":100},"interval_seconds":3600,"enabled":true,"next_run":1700000000.0,"wait_reason":"No active account"}"#
         let pooled = try APIClient.decoder().decode(Job.self, from: Data(anyAccount.utf8))
         XCTAssertNil(pooled.accountId)
         XCTAssertEqual(pooled.waitReason, "No active account")

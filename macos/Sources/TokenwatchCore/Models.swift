@@ -50,10 +50,10 @@ public enum RuleDirection: String, Codable, Sendable, CaseIterable {
     public var isBalance: Bool { self == .increase || self == .decrease }
 }
 public enum JobKind: String, Codable, Sendable, CaseIterable {
-    case transfers, daily, coinCatalog = "coin_catalog", snapshots
+    case transfers, coinCatalog = "coin_catalog", snapshots
 
     /// Kinds the Jobs editor may create. `snapshots` is decoded for display only until its backend shape is confirmed.
-    public static let editable: [JobKind] = [.transfers, .daily, .coinCatalog]
+    public static let editable: [JobKind] = [.transfers, .coinCatalog]
 }
 public enum RuleSource: String, Codable, Sendable, CaseIterable { case transfer, balanceDiff = "balance_diff" }
 
@@ -210,24 +210,22 @@ public struct Transfer: Codable, Sendable, Identifiable {
     public let gap: Bool
 }
 
-public struct BalancePoint: Codable, Sendable {
+public struct SnapshotCurvePoint: Codable, Sendable {
     public let day: String
     public let entityId: String
     public let entityName: String?
-    public let entityType: String?
     public let balanceUnit: Double
-    public let balanceUsd: Double
 }
 
-public struct BalanceDay: Codable, Sendable {
+public struct SnapshotCurveDay: Codable, Sendable {
     public let day: String
     public let truncated: Bool
 }
 
-public struct BalanceCurve: Codable, Sendable {
+public struct SnapshotCurve: Codable, Sendable {
     public let coinId: String
-    public let days: [BalanceDay]
-    public let series: [String: [BalancePoint]]
+    public let days: [SnapshotCurveDay]
+    public let series: [String: [SnapshotCurvePoint]]
 }
 
 /// One coin in the automatic snapshot index. `id` is an opaque Arkham pricing ID: send it back as `coin_id`, never display it.

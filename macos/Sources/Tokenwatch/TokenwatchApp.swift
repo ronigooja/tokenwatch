@@ -267,7 +267,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 }
 
 enum SectionID: String, CaseIterable, Identifiable {
-    case events = "Events", transfers = "Transfers", snapshots = "Snapshots", curves = "Entity Curves"
+    case events = "Events", transfers = "Transfers", snapshots = "Snapshots"
     case subscriptions = "Subscriptions", coins = "Coins", jobs = "Jobs", rules = "Rules", catalog = "Catalog Rules"
     case accounts = "Accounts", settings = "Settings"
     var id: Self { self }
@@ -276,7 +276,6 @@ enum SectionID: String, CaseIterable, Identifiable {
         case .events: return "bell"
         case .transfers: return "arrow.left.arrow.right"
         case .snapshots: return "camera"
-        case .curves: return "chart.xyaxis.line"
         case .subscriptions: return "eye"
         case .coins: return "dollarsign.circle"
         case .jobs: return "list.bullet.rectangle"
@@ -375,7 +374,6 @@ private struct MainView: View {
         case .events: EventsView(client: client, model: model)
         case .transfers: TransfersView(client: client)
         case .snapshots: SnapshotsView(client: client)
-        case .curves: CurvesView(client: client)
         case .subscriptions: SubscriptionsView(client: client)
         case .coins: CoinsView(client: client)
         case .jobs: JobsView(client: client)

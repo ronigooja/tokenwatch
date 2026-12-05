@@ -100,22 +100,3 @@ public struct EventFilter: Sendable, Equatable {
         return true
     }
 }
-
-public struct BalanceFilter: Sendable, Equatable {
-    public let coinId: String
-    public let entityIds: [String]
-    public let start: String?
-    public let end: String?
-
-    public init(coinId: String, entityIds: [String], start: String? = nil, end: String? = nil) {
-        self.coinId = coinId
-        self.entityIds = entityIds
-        self.start = start
-        self.end = end
-    }
-
-    public var queryItems: [URLQueryItem] {
-        items([("coin_id", coinId), ("start", start), ("end", end)]) +
-            entityIds.map { URLQueryItem(name: "entity_id", value: $0) }
-    }
-}

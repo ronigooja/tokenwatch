@@ -3,89 +3,120 @@ import SwiftUI
 import TokenwatchCore
 
 @MainActor
-struct CurvesView: View {
+struct SnapshotCurvesView: View {
     private struct ChartPoint: Identifiable {
         let date: Date
-        let point: BalancePoint
-        var id: String { "\(point.day):\(point.entityId)" }
-        var label: String { point.entityName.map { "\($0) (\(point.entityId))" } ?? point.entityId }
+        let point: SnapshotCurvePoint
+        let label: String
+        let segment: String
+        var id: String { "\(point.entityId):\(point.day)" }
     }
 
     let client: APIClient
-    @State private var coins: [Coin] = []
-    @State private var coin = ""
-    @State private var entities = ""
-    @State private var start: Date?
-    @State private var end: Date?
-    @State private var inUSD = false
-    @State private var curve: BalanceCurve?
-    @State private var action = ActionState()
+    let coin: SnapshotCoin
+    @State private var rows: [SnapshotRow] = []
+    @State private var selected: Set<String> = []
+    @State private var curve: SnapshotCurve?
+    @State private var hasSnapshot = false
+    @State private var loaded = false
+    @State private var initialAction = ActionState()
+    @State private var curveAction = ActionState()
     private let utc = TimeZone(secondsFromGMT: 0) ?? .current
 
     private var points: [ChartPoint] {
         guard let curve else { return [] }
-        return curve.series.keys.sorted().flatMap { entity in
-            (curve.series[entity] ?? []).compactMap { point in
-                WireDate.parse(point.day + "T00:00:00Z").map { ChartPoint(date: $0, point: point) }
+        let names = Dictionary(rows.map { ($0.entityId, $0.entityName ?? $0.entityId) }, uniquingKeysWith: { first, _ in first })
+        let days = curve.days.map(\.day).sorted()
+        let positions = Dictionary(days.enumerated().map { ($0.element, $0.offset) }, uniquingKeysWith: { first, _ in first })
+        return curve.series.keys.sorted().flatMap { id -> [ChartPoint] in
+            var previous: Int?
+            var previousDate: Date?
+            var segment = 0
+            return (curve.series[id] ?? []).sorted { $0.day < $1.day }.compactMap { point in
+                guard let date = WireDate.parse(point.day + "T00:00:00Z"), let index = positions[point.day] else { return nil }
+                if let previous, let previousDate, index != previous + 1 || date.timeIntervalSince(previousDate) > 86400 { segment += 1 }
+                previous = index
+                previousDate = date
+                return ChartPoint(date: date, point: point, label: names[id] ?? point.entityName ?? id,
+                                  segment: "\(id):\(segment)")
             }
         }
     }
 
-    private var labels: [String: String] {
-        var result: [String: String] = [:]
-        for entry in points where entry.point.entityName != nil { result[entry.point.entityId] = entry.label }
-        return result
-    }
-
     var body: some View {
-        VStack(alignment: .leading) {
-            HStack {
-                CoinPicker(coins: coins, selection: $coin)
-                TextField("Entity IDs, comma separated", text: $entities)
-                Picker("Measure", selection: $inUSD) {
-                    Text("Balance").tag(false)
-                    Text("USD").tag(true)
-                }.pickerStyle(.segmented).fixedSize()
-            }
-            HStack {
-                DateBound(title: "From (UTC)", date: $start, dayOnly: true)
-                DateBound(title: "Through (UTC)", date: $end, dayOnly: true)
-                Spacer()
-                Button("Load Curve") { action.run { try await load() } }.disabled(action.busy || coin.isEmpty)
-            }.environment(\.timeZone, utc)
-            Text("Entity IDs can be copied from snapshot details. Dates are UTC collection days.")
-                .font(.caption).foregroundStyle(.secondary)
-            ActionNotice(action: action)
-            if let curve, !points.isEmpty {
-                Text("Coin: \(coinLabel(curve.coinId, coins))").font(.headline)
-                let seriesLabels = labels
-                Chart(points) { entry in
-                    let value = inUSD ? entry.point.balanceUsd : entry.point.balanceUnit
-                    let label = seriesLabels[entry.point.entityId] ?? entry.point.entityId
-                    LineMark(x: .value("Day", entry.date), y: .value(inUSD ? "USD" : "Balance", value),
-                             series: .value("Entity ID", entry.point.entityId))
-                        .foregroundStyle(by: .value("Entity", label))
-                    PointMark(x: .value("Day", entry.date), y: .value(inUSD ? "USD" : "Balance", value))
-                        .foregroundStyle(by: .value("Entity", label))
-                }.environment(\.timeZone, utc)
-                let incompleteDays = curve.days.filter(\.truncated).map(\.day)
-                if !incompleteDays.isEmpty {
-                    Text("Possibly truncated days (\(incompleteDays.count)): \(incompleteDays.suffix(6).joined(separator: ", "))")
-                        .foregroundStyle(.orange)
+        VStack(alignment: .leading, spacing: 8) {
+            SnapshotStatusLine(action: initialAction)
+            if loaded && !hasSnapshot {
+                Text("No snapshots.").foregroundStyle(.secondary)
+            } else if loaded {
+                HStack(alignment: .top, spacing: 12) {
+                    ScrollView {
+                        LazyVStack(alignment: .leading) {
+                            ForEach(SnapshotSort.rows(rows, .init(field: .usd, ascending: false))) { row in
+                                Toggle(isOn: Binding(get: { selected.contains(row.entityId) }, set: { on in
+                                    if on { if selected.count < 100 { selected.insert(row.entityId) } }
+                                    else { selected.remove(row.entityId) }
+                                })) {
+                                    VStack(alignment: .leading) {
+                                        Text(row.entityName ?? row.entityId)
+                                        if let type = row.entityType { Text(type).font(.caption).foregroundStyle(.secondary) }
+                                    }
+                                }.toggleStyle(.checkbox).disabled(!selected.contains(row.entityId) && selected.count >= 100)
+                            }
+                        }
+                    }.frame(width: 220)
+                    VStack(alignment: .leading) {
+                        SnapshotStatusLine(action: curveAction)
+                        if selected.isEmpty {
+                            Text("No entities selected.").foregroundStyle(.secondary)
+                        } else if let curve, points.isEmpty && !curveAction.busy {
+                            Text("No data in range.").foregroundStyle(.secondary)
+                        } else if curve != nil {
+                            Chart(points) { entry in
+                                LineMark(x: .value("Day", entry.date), y: .value("Balance", entry.point.balanceUnit),
+                                         series: .value("Segment", entry.segment))
+                                    .foregroundStyle(by: .value("Entity", entry.label))
+                                PointMark(x: .value("Day", entry.date), y: .value("Balance", entry.point.balanceUnit))
+                                    .foregroundStyle(by: .value("Entity", entry.label))
+                            }.environment(\.timeZone, utc)
+                            if let curve {
+                                let days = curve.days.filter(\.truncated).map(\.day)
+                                if !days.isEmpty {
+                                    Text("Possibly truncated: \(days.joined(separator: ", "))")
+                                        .font(.caption).foregroundStyle(.orange)
+                                }
+                            }
+                        }
+                        Spacer(minLength: 0)
+                    }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 }
-            } else {
-                ContentUnavailableView(curve == nil ? "Choose a Coin and Entity IDs" : "No Balance Data", systemImage: "chart.xyaxis.line")
             }
-        }.navigationTitle("Entity Curves")
-            .task { await action.load { coins = try await client.coins() } }
-    }
-
-    private func load() async throws {
-        let ids = entities.csv ?? []
-        let startDay = start.map(WireDate.utcDay)
-        let endDay = end.map(WireDate.utcDay)
-        guard (1...100).contains(ids.count) else { throw InputError("Enter between 1 and 100 entity IDs.") }
-        try validateBounds(startDay, endDay, "Day")
-        curve = try await client.balances(BalanceFilter(coinId: coin, entityIds: ids, start: startDay, end: endDay))
+        }
+        .task {
+            guard !loaded else { return }
+            await initialAction.load {
+                let snapshots = try await client.snapshots(coinID: coin.id, page: Page(limit: 1, offset: 0))
+                if let snapshot = snapshots.first {
+                    let detail = try await client.snapshot(snapshot.id)
+                    try Task.checkCancellation()
+                    rows = detail.rows
+                    selected = Set(SnapshotSort.rows(rows, .init(field: .usd, ascending: false)).prefix(5).map(\.entityId))
+                    hasSnapshot = true
+                }
+                loaded = true
+            }
+        }
+        .task(id: selected.sorted()) {
+            let ids = selected.sorted()
+            curve = nil
+            guard !ids.isEmpty else { return }
+            let action = ActionState()
+            curveAction = action
+            await action.load {
+                let result = try await client.snapshotCurve(coinID: coin.id, entityIDs: ids)
+                try Task.checkCancellation()
+                curve = result
+            }
+        }
     }
 }

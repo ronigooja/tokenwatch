@@ -1,3 +1,4 @@
+import Charts
 import SwiftUI
 import TokenwatchCore
 
@@ -25,6 +26,8 @@ struct SnapshotsView: View {
     /// Snapshot selection for compare. Kept across history pages and detail visits; cleared when another coin opens.
     @State private var selected: [Int: Snapshot] = [:]
     @State private var selectedCoinID: String?
+    @State private var tab = 0
+    @State private var curvesOpened = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -73,8 +76,10 @@ struct SnapshotsView: View {
             .accessibilityLabel("Refresh")
             .disabled(indexAction.busy)
         case .history(let coin)?:
-            Text("\(selected.count) selected").foregroundStyle(.secondary).monospacedDigit()
-            Button("Compare") { startCompare(coin) }.disabled(selected.count < 2)
+            if tab == 0 {
+                Text("\(selected.count) selected").foregroundStyle(.secondary).monospacedDigit()
+                Button("Compare") { startCompare(coin) }.disabled(selected.count < 2)
+            }
         case .detail?, .compare?:
             EmptyView()
         }
@@ -87,8 +92,21 @@ struct SnapshotsView: View {
         case nil:
             indexContent
         case .history(let coin)?:
-            SnapshotHistoryView(client: client, coin: coin, selected: $selected) { snapshot in
-                route.append(.detail(coin, snapshot))
+            VStack(alignment: .leading, spacing: 8) {
+                Picker("View", selection: $tab) {
+                    Text("Snapshots").tag(0)
+                    Text("Curves").tag(1)
+                }.pickerStyle(.segmented).fixedSize()
+                    .onChange(of: tab) { _, value in if value == 1 { curvesOpened = true } }
+                ZStack {
+                    SnapshotHistoryView(client: client, coin: coin, selected: $selected) { snapshot in
+                        route.append(.detail(coin, snapshot))
+                    }.opacity(tab == 0 ? 1 : 0).allowsHitTesting(tab == 0)
+                    if curvesOpened {
+                        SnapshotCurvesView(client: client, coin: coin)
+                            .opacity(tab == 1 ? 1 : 0).allowsHitTesting(tab == 1)
+                    }
+                }
             }
         case .detail(_, let snapshot)?:
             SnapshotDetailView(client: client, snapshot: snapshot)
@@ -136,6 +154,8 @@ struct SnapshotsView: View {
             selected = [:]
             selectedCoinID = coin.id
         }
+        tab = 0
+        curvesOpened = false
         route.append(.history(coin))
     }
 
@@ -580,7 +600,7 @@ private struct RowHover: ViewModifier {
 /// Fixed-height status slot. The spinner and the error keep their places whether or not they are shown.
 /// Home passes `showsProgress: false` because its spinner lives in the Refresh icon slot.
 @MainActor
-private struct SnapshotStatusLine: View {
+struct SnapshotStatusLine: View {
     let action: ActionState
     var showsProgress = true
 

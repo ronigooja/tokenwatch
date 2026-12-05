@@ -184,7 +184,7 @@ struct JobsView: View {
             TableColumn("Account") { (job: Job) in Text(job.accountId ?? "Any account") }
             TableColumn("Coin") { (job: Job) in Text(job.coinId.map { coinLabel($0, coins) } ?? "—") }
             TableColumn("Frequency (s)") { (job: Job) in Text(number(job.intervalSeconds)) }
-            TableColumn("Minimum USD") { (job: Job) in Text(usd(job.options.balanceMin)) }
+            TableColumn("Minimum USD") { (job: Job) in Text(usd(job.kind == .snapshots ? job.options.balanceMin : nil)) }
             TableColumn("Enabled") { (job: Job) in Text(job.enabled ? "Yes" : "No") }
             TableColumn("Next Run") { (job: Job) in
                 Text(job.nextRun > 0 ? Date(timeIntervalSince1970: job.nextRun).formatted() : "—")
@@ -266,7 +266,6 @@ private struct JobForm: View {
                 }
                 AccountPicker(accounts: accounts, selection: $account, anyAccountLabel: kind == .transfers ? nil : "Any account")
                 if kind == .transfers { CoinPicker(coins: coins, selection: $coin) }
-                if kind == .daily { TextField("Minimum USD", text: $minimum) }
             }
             TextField(isSnapshotJob ? "Cycle (seconds)" : "Frequency (seconds)", text: $frequency)
             Toggle("Enabled", isOn: $enabled)
@@ -310,14 +309,12 @@ private struct JobForm: View {
         guard let interval = try frequency.nonnegative("Frequency"), interval > 0 else {
             throw InputError("Enter a frequency greater than zero.")
         }
-        let balanceMin = try (kind == .daily ? minimum.nonnegative("Minimum USD") : nil)
-        if kind == .daily, balanceMin == nil { throw InputError("Enter the daily job's minimum USD.") }
         let chosenAccount = account.nonblank
         if kind == .transfers, chosenAccount == nil { throw InputError("Choose an account for a transfers job.") }
         if kind == .transfers, coin.isEmpty { throw InputError("Choose a coin for a transfers job.") }
         let body = JobInput(kind: kind, accountId: chosenAccount,
                             coinId: kind == .transfers ? coin : nil,
-                            options: JobOptions(balanceMin: balanceMin), intervalSeconds: interval, enabled: enabled)
+                            options: JobOptions(balanceMin: nil), intervalSeconds: interval, enabled: enabled)
         onSave(try await client.saveJob(body, id: job?.id))
     }
 }
