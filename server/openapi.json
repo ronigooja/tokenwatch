@@ -4174,6 +4174,17 @@
             "type": "integer",
             "title": "Snapshot Count"
           },
+          "holdings_units": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Holdings Units"
+          },
           "change_1d_units": {
             "anyOf": [
               {
@@ -4248,6 +4259,7 @@
           "symbol",
           "last_captured_at",
           "snapshot_count",
+          "holdings_units",
           "change_1d_units",
           "change_1d_percent",
           "change_3d_units",

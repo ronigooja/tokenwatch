@@ -9,6 +9,20 @@ final class SnapshotInterpretationTests: XCTestCase {
                     prevBalanceUnit: prevUnits, prevBalanceUsd: prevUSD, tokenBalances: nil)
     }
 
+    func testCompactNumberUsesKMBWithTwoDecimals() {
+        XCTAssertEqual(CompactNumber.format(0), "0.00")
+        XCTAssertEqual(CompactNumber.format(999.5), "999.50")
+        XCTAssertEqual(CompactNumber.format(1_234), "1.23k")
+        XCTAssertEqual(CompactNumber.format(1_234_567), "1.23m")
+        XCTAssertEqual(CompactNumber.format(2_500_000_000), "2.50b")
+        XCTAssertEqual(CompactNumber.format(999_999), "1.00m")
+        XCTAssertEqual(CompactNumber.format(-1_500), "-1.50k")
+        XCTAssertEqual(CompactNumber.format(1_500, signed: true), "+1.50k")
+        XCTAssertEqual(CompactNumber.format(0, signed: true), "0.00")
+        XCTAssertEqual(CompactNumber.format(-0.001), "0.00")
+        XCTAssertEqual(CompactNumber.format(12.3456, signed: true), "+12.35")
+    }
+
     func testNullPreviousValuesRemainUnknown() throws {
         let json = #"{"entity_id":"x","entity_name":null,"entity_type":null,"balance_unit":3,"balance_usd":5,"prev_balance_unit":null,"prev_balance_usd":null,"token_balances":null}"#
         let decoded = try APIClient.decoder().decode(SnapshotRow.self, from: Data(json.utf8))

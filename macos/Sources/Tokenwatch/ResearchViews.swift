@@ -49,47 +49,47 @@ struct SnapshotCurvesView: View {
             if loaded && !hasSnapshot {
                 Text("No snapshots.").foregroundStyle(.secondary)
             } else if loaded {
-                HStack(alignment: .top, spacing: 12) {
-                    ScrollView {
-                        LazyVStack(alignment: .leading) {
-                            ForEach(SnapshotSort.rows(rows, .init(field: .usd, ascending: false))) { row in
-                                Toggle(isOn: Binding(get: { selected.contains(row.entityId) }, set: { on in
-                                    if on { if selected.count < 100 { selected.insert(row.entityId) } }
-                                    else { selected.remove(row.entityId) }
-                                })) {
-                                    VStack(alignment: .leading) {
-                                        Text(row.entityName ?? row.entityId)
-                                        if let type = row.entityType { Text(type).font(.caption).foregroundStyle(.secondary) }
-                                    }
-                                }.toggleStyle(.checkbox).disabled(!selected.contains(row.entityId) && selected.count >= 100)
-                            }
+                VStack(alignment: .leading, spacing: 8) {
+                    SnapshotStatusLine(action: curveAction)
+                    if let curve, points.isEmpty && !curveAction.busy {
+                        Text("No data in range.").foregroundStyle(.secondary)
+                    } else if curve != nil {
+                        Chart(points) { entry in
+                            LineMark(x: .value("Day", entry.date), y: .value("Units", entry.point.balanceUnit),
+                                     series: .value("Segment", entry.segment))
+                                .foregroundStyle(by: .value("Entity", entry.label))
+                            PointMark(x: .value("Day", entry.date), y: .value("Units", entry.point.balanceUnit))
+                                .foregroundStyle(by: .value("Entity", entry.label))
                         }
-                    }.frame(width: 220)
-                    VStack(alignment: .leading) {
-                        SnapshotStatusLine(action: curveAction)
-                        if selected.isEmpty {
-                            Text("No entities selected.").foregroundStyle(.secondary)
-                        } else if let curve, points.isEmpty && !curveAction.busy {
-                            Text("No data in range.").foregroundStyle(.secondary)
-                        } else if curve != nil {
-                            Chart(points) { entry in
-                                LineMark(x: .value("Day", entry.date), y: .value("Balance", entry.point.balanceUnit),
-                                         series: .value("Segment", entry.segment))
-                                    .foregroundStyle(by: .value("Entity", entry.label))
-                                PointMark(x: .value("Day", entry.date), y: .value("Balance", entry.point.balanceUnit))
-                                    .foregroundStyle(by: .value("Entity", entry.label))
-                            }.environment(\.timeZone, utc)
-                            if let curve {
-                                let days = curve.days.filter(\.truncated).map(\.day)
-                                if !days.isEmpty {
-                                    Text("Possibly truncated: \(days.joined(separator: ", "))")
-                                        .font(.caption).foregroundStyle(.orange)
+                        .chartYAxisLabel("Units")
+                        .chartYAxis {
+                            AxisMarks { value in
+                                AxisGridLine()
+                                AxisValueLabel {
+                                    if let amount = value.as(Double.self) { Text(CompactNumber.format(amount)) }
                                 }
                             }
                         }
-                        Spacer(minLength: 0)
-                    }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                }
+                        .chartXAxis {
+                            AxisMarks(values: .automatic) { value in
+                                AxisGridLine()
+                                AxisValueLabel {
+                                    if let date = value.as(Date.self) {
+                                        Text(date.formatted(.dateTime.locale(Locale(identifier: "en_US")).month(.abbreviated).day()))
+                                    }
+                                }
+                            }
+                        }
+                        .environment(\.timeZone, utc)
+                        if let curve {
+                            let days = curve.days.filter(\.truncated).map(\.day)
+                            if !days.isEmpty {
+                                Text("Possibly truncated: \(days.joined(separator: ", "))")
+                                    .font(.caption).foregroundStyle(.orange)
+                            }
+                        }
+                    }
+                }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             }
         }
         .task {
@@ -100,7 +100,7 @@ struct SnapshotCurvesView: View {
                     let detail = try await client.snapshot(snapshot.id)
                     try Task.checkCancellation()
                     rows = detail.rows
-                    selected = Set(SnapshotSort.rows(rows, .init(field: .usd, ascending: false)).prefix(5).map(\.entityId))
+                    selected = Set(SnapshotSort.rows(rows, .init(field: .units, ascending: false)).prefix(10).map(\.entityId))
                     hasSnapshot = true
                 }
                 loaded = true

@@ -18,6 +18,8 @@ struct SnapshotsView: View {
                     Button { selectedCoin = nil } label: { Label("Back", systemImage: "chevron.left") }
                         .keyboardShortcut(.cancelAction)
                     Text(coin.symbol).font(.headline).lineLimit(1)
+                } else {
+                    TextField("Search symbol", text: $query).frame(maxWidth: 260, alignment: .leading)
                 }
                 Spacer()
                 Button { refreshCount += 1 } label: {
@@ -41,13 +43,13 @@ struct SnapshotsView: View {
     private var indexContent: some View {
         let visible = SnapshotCoinIndex.matching(coins, query: query, sort: coinSort)
         return VStack(alignment: .leading, spacing: 8) {
-            TextField("Search symbol", text: $query).frame(maxWidth: 260, alignment: .leading)
             SnapshotStatusLine(action: indexAction, showsProgress: false)
             SnapshotGridHeader(columns: [
                 SnapshotColumn(title: "Coin", field: .symbol, width: nil, alignment: .leading),
-                SnapshotColumn(title: "1-day", field: .change1d, width: SnapshotGrid.changeWidth, alignment: .trailing),
-                SnapshotColumn(title: "3-day", field: .change3d, width: SnapshotGrid.changeWidth, alignment: .trailing),
-                SnapshotColumn(title: "7-day", field: .change7d, width: SnapshotGrid.changeWidth, alignment: .trailing),
+                SnapshotColumn(title: "Holdings (units)", field: .holdings, width: SnapshotGrid.holdingsWidth, alignment: .trailing),
+                SnapshotColumn(title: "1-day (units, %)", field: .change1d, width: SnapshotGrid.changeWidth, alignment: .trailing),
+                SnapshotColumn(title: "3-day (units, %)", field: .change3d, width: SnapshotGrid.changeWidth, alignment: .trailing),
+                SnapshotColumn(title: "7-day (units, %)", field: .change7d, width: SnapshotGrid.changeWidth, alignment: .trailing),
                 SnapshotColumn(title: "Last Captured", field: .lastCaptured, width: SnapshotGrid.dateWidth, alignment: .trailing),
             ], sort: $coinSort)
             ScrollView {
@@ -68,16 +70,11 @@ private struct ChangeCell: View {
     let units: Double?
     let percent: Double?
 
-    private func formatted(_ value: Double?) -> String {
-        guard let value else { return "–" }
-        let text = value.formatted(.number.precision(.fractionLength(2)))
-        return value > 0 ? "+" + text : text
-    }
-
     var body: some View {
         VStack(alignment: .trailing, spacing: 0) {
-            Text(formatted(units))
-            Text(percent.map { formatted($0) + "%" } ?? "–").font(.caption).foregroundStyle(.secondary)
+            Text(units.map { CompactNumber.format($0, signed: true) } ?? "–")
+            Text(percent.map { CompactNumber.format($0, signed: true) + "%" } ?? "–")
+                .font(.caption).foregroundStyle(.secondary)
         }.monospacedDigit().snapshotColumn(width: SnapshotGrid.changeWidth, alignment: .trailing)
     }
 }
@@ -94,7 +91,8 @@ private struct SnapshotColumn<Field: Hashable> {
 
 private enum SnapshotGrid {
     static let inset: CGFloat = 8
-    static let dateWidth: CGFloat = 170
+    static let dateWidth: CGFloat = 150
+    static let holdingsWidth: CGFloat = 130
     static let changeWidth: CGFloat = 130
 }
 
@@ -158,12 +156,15 @@ private struct CoinRow: View {
         Button(action: open) {
             HStack(spacing: 0) {
                 Text(coin.symbol).snapshotColumn(width: nil, alignment: .leading)
+                Text(coin.holdingsUnits.map { CompactNumber.format($0) } ?? "–").monospacedDigit()
+                    .snapshotColumn(width: SnapshotGrid.holdingsWidth, alignment: .trailing)
                 ChangeCell(units: coin.change1DUnits, percent: coin.change1DPercent)
                 ChangeCell(units: coin.change3DUnits, percent: coin.change3DPercent)
                 ChangeCell(units: coin.change7DUnits, percent: coin.change7DPercent)
                 Group {
                     if let date = coin.lastCapturedAt {
-                        Text(date.formatted(date: .abbreviated, time: .shortened))
+                        Text(date.formatted(.dateTime.locale(Locale(identifier: "en_US"))
+                            .month(.abbreviated).day().hour().minute()))
                     } else { Text("–").foregroundStyle(.secondary) }
                 }.snapshotColumn(width: SnapshotGrid.dateWidth, alignment: .trailing)
             }

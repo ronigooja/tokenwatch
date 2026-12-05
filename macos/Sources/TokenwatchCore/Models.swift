@@ -234,6 +234,7 @@ public struct SnapshotCoin: Codable, Sendable, Hashable, Identifiable {
     public let symbol: String
     public let lastCapturedAt: Date?
     public let snapshotCount: Int
+    public var holdingsUnits: Double? = nil
     public var change1DUnits: Double? = nil
     public var change1DPercent: Double? = nil
     public var change3DUnits: Double? = nil

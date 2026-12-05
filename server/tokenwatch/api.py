@@ -700,6 +700,8 @@ def create_app(settings=None, upstream=None, *, catalog_transport=None, run_sche
         for coin in result:
             today = newest_days.get(coin["id"])
             current = daily.get((coin["id"], today.isoformat()), {}) if today else {}
+            held = [value for value in current.values() if value is not None]
+            coin["holdings_units"] = sum(held) if held else None
             for days in (1, 3, 7):
                 previous = daily.get((coin["id"], (today - timedelta(days=days)).isoformat()), {}) if today else {}
                 matched = [entity for entity in current.keys() & previous.keys()

@@ -16,7 +16,30 @@ public struct SnapshotSortState<Field: Hashable & Sendable>: Equatable, Sendable
     }
 }
 
-public enum SnapshotCoinSort: Hashable, Sendable { case symbol, lastCaptured, change1d, change3d, change7d }
+public enum SnapshotCoinSort: Hashable, Sendable { case symbol, lastCaptured, holdings, change1d, change3d, change7d }
+
+/// Compact amounts for the snapshot screens: `k`, `m`, `b` suffixes with two decimals, always English digits.
+public enum CompactNumber {
+    public static func format(_ value: Double, signed: Bool = false) -> String {
+        let magnitude = abs(value)
+        let scaled: (Double, String) = switch magnitude {
+        case 1e9...: (magnitude / 1e9, "b")
+        case 1e6...: (magnitude / 1e6, "m")
+        case 1e3...: (magnitude / 1e3, "k")
+        default: (magnitude, "")
+        }
+        // Rounding can reach the next unit (999.999k prints as 1000.00k); promote it.
+        var (number, suffix) = scaled
+        if (number * 100).rounded() / 100 >= 1000, let next = ["": "k", "k": "m", "m": "b"][suffix] {
+            number /= 1000
+            suffix = next
+        }
+        let text = String(format: "%.2f", locale: Locale(identifier: "en_US_POSIX"), number) + suffix
+        let negative = value < 0 && text.contains(where: { $0 != "0" && $0 != "." && !$0.isLetter })
+        if negative { return "-" + text }
+        return signed && value > 0 ? "+" + text : text
+    }
+}
 public enum SnapshotRowSort: Hashable, Sendable { case entity, units, usd, previousUnits, previousUSD, changeUSD }
 
 /// Typed ordering for the snapshot tables.
@@ -53,6 +76,9 @@ public enum SnapshotCoinIndex {
         case .lastCaptured:
             return SnapshotOrdering.ordered(visible, ascending: sort.ascending, id: { $0.id },
                                             key: { (coin: SnapshotCoin) -> Date? in coin.lastCapturedAt })
+        case .holdings:
+            return SnapshotOrdering.ordered(visible, ascending: sort.ascending, id: { $0.id },
+                                            key: { (coin: SnapshotCoin) -> Double? in coin.holdingsUnits })
         case .change1d:
             return SnapshotOrdering.ordered(visible, ascending: sort.ascending, id: { $0.id },
                                             key: { (coin: SnapshotCoin) -> Double? in coin.change1DUnits })
