@@ -42,12 +42,11 @@ struct SnapshotsView: View {
 
     private var indexContent: some View {
         let visible = SnapshotCoinIndex.matching(coins, query: query, sort: coinSort)
-        let holdingsScale = SnapshotColumnScale.select(coins.map(\.holdingsUnits))
         return VStack(alignment: .leading, spacing: 8) {
             SnapshotStatusLine(action: indexAction, showsProgress: false)
             SnapshotGridHeader(columns: [
-                SnapshotColumn(title: "Coin", field: .symbol, width: nil, alignment: .leading),
-                SnapshotColumn(title: "Holdings (\(holdingsScale.unitLabel))", field: .holdings, width: SnapshotGrid.holdingsWidth, alignment: .trailing),
+                SnapshotColumn(title: "Coin", field: .symbol, width: SnapshotGrid.coinWidth, alignment: .leading),
+                SnapshotColumn(title: "Holdings (units)", field: .holdings, width: SnapshotGrid.holdingsWidth, alignment: .trailing),
                 SnapshotColumn(title: "1-day (%)", field: .change1d, width: SnapshotGrid.changeWidth, alignment: .trailing),
                 SnapshotColumn(title: "3-day (%)", field: .change3d, width: SnapshotGrid.changeWidth, alignment: .trailing),
                 SnapshotColumn(title: "7-day (%)", field: .change7d, width: SnapshotGrid.changeWidth, alignment: .trailing),
@@ -56,7 +55,7 @@ struct SnapshotsView: View {
             ScrollView {
                 LazyVStack(spacing: 0) {
                     ForEach(visible) { coin in
-                        CoinRow(coin: coin, holdingsScale: holdingsScale) { selectedCoin = coin }
+                        CoinRow(coin: coin) { selectedCoin = coin }
                     }
                 }
             }.overlay(alignment: .topLeading) {
@@ -73,7 +72,7 @@ private struct ChangeCell: View {
     let percent: Double?
 
     var body: some View {
-        Text(SnapshotColumnScale.raw.format(percent, signed: true))
+        Text(percent.map { CompactNumber.format($0, signed: true) } ?? "–")
             .monospacedDigit().snapshotColumn(width: SnapshotGrid.changeWidth, alignment: .trailing)
     }
 }
@@ -90,9 +89,10 @@ private struct SnapshotColumn<Field: Hashable> {
 
 private enum SnapshotGrid {
     static let inset: CGFloat = 8
-    static let dateWidth: CGFloat = 170
-    static let holdingsWidth: CGFloat = 150
+    static let coinWidth: CGFloat = 120
+    static let holdingsWidth: CGFloat = 130
     static let changeWidth: CGFloat = 90
+    static let dateWidth: CGFloat = 170
 }
 
 private extension View {
@@ -149,14 +149,13 @@ private struct SnapshotGridHeader<Field: Hashable>: View {
 @MainActor
 private struct CoinRow: View {
     let coin: SnapshotCoin
-    let holdingsScale: SnapshotColumnScale
     let open: () -> Void
 
     var body: some View {
         Button(action: open) {
             HStack(spacing: 0) {
-                Text(coin.symbol).snapshotColumn(width: nil, alignment: .leading)
-                Text(holdingsScale.format(coin.holdingsUnits)).monospacedDigit()
+                Text(coin.symbol).lineLimit(1).snapshotColumn(width: SnapshotGrid.coinWidth, alignment: .leading)
+                Text(coin.holdingsUnits.map { CompactNumber.format($0) } ?? "–").monospacedDigit()
                     .snapshotColumn(width: SnapshotGrid.holdingsWidth, alignment: .trailing)
                 ChangeCell(percent: coin.change1DPercent)
                 ChangeCell(percent: coin.change3DPercent)
