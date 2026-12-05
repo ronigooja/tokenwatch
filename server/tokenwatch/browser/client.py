@@ -551,8 +551,7 @@ class BrowserUpstreamClient:
                         return
         except TimeoutError:
             pass
-        finally:
-            logger.info("cf_click attempts=%s result=%s reason=%s", state["attempts"], state["result"], state["reason"])
+        logger.warning("cf_click attempts=%s result=%s reason=%s", state["attempts"], state["result"], state["reason"])
         exc = Blocked("Browser Cloudflare challenge did not clear", cause="challenge_timeout")
         exc.click_attempts = state["attempts"]
         raise exc

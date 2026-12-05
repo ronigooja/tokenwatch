@@ -186,9 +186,8 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
                                             cf_click_wait_seconds=0.02, cf_click_enabled=mode != "disabled")
                 if mode in ("self_clear", "no_challenge"):
                     if mode == "self_clear":
-                        with self.assertLogs("tokenwatch.browser.client", level="INFO") as logs:
+                        with self.assertNoLogs("tokenwatch.browser.client", level="INFO"):
                             self.assertEqual(await client.get_json("one", "/user"), [])
-                        self.assertIn("attempts=0 result=skipped reason=cleared_without_click", logs.output[0])
                     else:
                         self.assertEqual(await client.get_json("one", "/user"), [])
                         session.challenge_info.assert_not_awaited()
@@ -228,10 +227,14 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
                 if clear:
                     self.assertEqual(await client.get_json("one", "/user"), [])
                 else:
-                    with self.assertRaises(Blocked) as caught:
-                        await asyncio.wait_for(client.get_json("one", "/user"), 0.3)
+                    with self.assertLogs("tokenwatch.browser.client", level="WARNING") as logs:
+                        with self.assertRaises(Blocked) as caught:
+                            await asyncio.wait_for(client.get_json("one", "/user"), 0.3)
                     self.assertEqual(caught.exception.click_attempts, expected)
                     self.assertEqual(caught.exception.cause, "challenge_timeout")
+                    cf_logs = [line for line in logs.output if "cf_click " in line]
+                    self.assertEqual(len(cf_logs), 1)
+                    self.assertIn(f"attempts={expected} result=", cf_logs[0])
                 self.assertEqual(session.clicks, expected)
 
     async def test_hung_close_is_bounded_and_relaunches(self):
