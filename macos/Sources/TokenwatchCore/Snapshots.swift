@@ -122,13 +122,13 @@ public enum SnapshotCoinIndex {
                                             key: { (coin: SnapshotCoin) -> Double? in coin.holdingsUnits })
         case .change1d:
             return SnapshotOrdering.ordered(visible, ascending: sort.ascending, id: { $0.id },
-                                            key: { (coin: SnapshotCoin) -> Double? in coin.change1DUnits })
+                                            key: { (coin: SnapshotCoin) -> Double? in coin.change1DPercent })
         case .change3d:
             return SnapshotOrdering.ordered(visible, ascending: sort.ascending, id: { $0.id },
-                                            key: { (coin: SnapshotCoin) -> Double? in coin.change3DUnits })
+                                            key: { (coin: SnapshotCoin) -> Double? in coin.change3DPercent })
         case .change7d:
             return SnapshotOrdering.ordered(visible, ascending: sort.ascending, id: { $0.id },
-                                            key: { (coin: SnapshotCoin) -> Double? in coin.change7DUnits })
+                                            key: { (coin: SnapshotCoin) -> Double? in coin.change7DPercent })
         }
     }
 }

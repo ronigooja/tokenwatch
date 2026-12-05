@@ -84,6 +84,13 @@ final class SnapshotInterpretationTests: XCTestCase {
         }
     }
 
+    func testChangeColumnsSortByPercentNotUnits() throws {
+        let json = #"[{"id":"big","symbol":"BIG","last_captured_at":null,"snapshot_count":1,"change_7d_units":900,"change_7d_percent":1},{"id":"small","symbol":"SMALL","last_captured_at":null,"snapshot_count":1,"change_7d_units":5,"change_7d_percent":50}]"#
+        let coins = try APIClient.decoder().decode([SnapshotCoin].self, from: Data(json.utf8))
+        let descending = SnapshotCoinIndex.matching(coins, query: "", sort: .init(field: .change7d, ascending: false))
+        XCTAssertEqual(descending.map(\.id), ["small", "big"])
+    }
+
     func testCoinLastCapturedSortPutsNeverCapturedLastInBothDirections() {
         let early = Date(timeIntervalSince1970: 1000)
         let late = Date(timeIntervalSince1970: 2000)

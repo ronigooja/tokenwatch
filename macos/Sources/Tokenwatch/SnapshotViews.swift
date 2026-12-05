@@ -43,24 +43,20 @@ struct SnapshotsView: View {
     private var indexContent: some View {
         let visible = SnapshotCoinIndex.matching(coins, query: query, sort: coinSort)
         let holdingsScale = SnapshotColumnScale.select(coins.map(\.holdingsUnits))
-        let dayScale = SnapshotColumnScale.select(coins.map(\.change1DUnits))
-        let threeDayScale = SnapshotColumnScale.select(coins.map(\.change3DUnits))
-        let sevenDayScale = SnapshotColumnScale.select(coins.map(\.change7DUnits))
         return VStack(alignment: .leading, spacing: 8) {
             SnapshotStatusLine(action: indexAction, showsProgress: false)
             SnapshotGridHeader(columns: [
                 SnapshotColumn(title: "Coin", field: .symbol, width: nil, alignment: .leading),
                 SnapshotColumn(title: "Holdings (\(holdingsScale.unitLabel))", field: .holdings, width: SnapshotGrid.holdingsWidth, alignment: .trailing),
-                SnapshotColumn(title: "1-day (\(dayScale.unitLabel), %)", field: .change1d, width: SnapshotGrid.changeWidth, alignment: .trailing),
-                SnapshotColumn(title: "3-day (\(threeDayScale.unitLabel), %)", field: .change3d, width: SnapshotGrid.changeWidth, alignment: .trailing),
-                SnapshotColumn(title: "7-day (\(sevenDayScale.unitLabel), %)", field: .change7d, width: SnapshotGrid.changeWidth, alignment: .trailing),
+                SnapshotColumn(title: "1-day (%)", field: .change1d, width: SnapshotGrid.changeWidth, alignment: .trailing),
+                SnapshotColumn(title: "3-day (%)", field: .change3d, width: SnapshotGrid.changeWidth, alignment: .trailing),
+                SnapshotColumn(title: "7-day (%)", field: .change7d, width: SnapshotGrid.changeWidth, alignment: .trailing),
                 SnapshotColumn(title: "Last Captured", field: .lastCaptured, width: SnapshotGrid.dateWidth, alignment: .trailing),
             ], sort: $coinSort)
             ScrollView {
                 LazyVStack(spacing: 0) {
                     ForEach(visible) { coin in
-                        CoinRow(coin: coin, holdingsScale: holdingsScale, dayScale: dayScale,
-                                threeDayScale: threeDayScale, sevenDayScale: sevenDayScale) { selectedCoin = coin }
+                        CoinRow(coin: coin, holdingsScale: holdingsScale) { selectedCoin = coin }
                     }
                 }
             }.overlay(alignment: .topLeading) {
@@ -74,16 +70,11 @@ struct SnapshotsView: View {
 }
 
 private struct ChangeCell: View {
-    let units: Double?
     let percent: Double?
-    let scale: SnapshotColumnScale
 
     var body: some View {
-        VStack(alignment: .trailing, spacing: 0) {
-            Text(scale.format(units, signed: true))
-            Text(SnapshotColumnScale.raw.format(percent, signed: true))
-                .font(.caption).foregroundStyle(.secondary)
-        }.monospacedDigit().snapshotColumn(width: SnapshotGrid.changeWidth, alignment: .trailing)
+        Text(SnapshotColumnScale.raw.format(percent, signed: true))
+            .monospacedDigit().snapshotColumn(width: SnapshotGrid.changeWidth, alignment: .trailing)
     }
 }
 
@@ -99,9 +90,9 @@ private struct SnapshotColumn<Field: Hashable> {
 
 private enum SnapshotGrid {
     static let inset: CGFloat = 8
-    static let dateWidth: CGFloat = 260
-    static let holdingsWidth: CGFloat = 130
-    static let changeWidth: CGFloat = 130
+    static let dateWidth: CGFloat = 170
+    static let holdingsWidth: CGFloat = 150
+    static let changeWidth: CGFloat = 90
 }
 
 private extension View {
@@ -159,9 +150,6 @@ private struct SnapshotGridHeader<Field: Hashable>: View {
 private struct CoinRow: View {
     let coin: SnapshotCoin
     let holdingsScale: SnapshotColumnScale
-    let dayScale: SnapshotColumnScale
-    let threeDayScale: SnapshotColumnScale
-    let sevenDayScale: SnapshotColumnScale
     let open: () -> Void
 
     var body: some View {
@@ -170,9 +158,9 @@ private struct CoinRow: View {
                 Text(coin.symbol).snapshotColumn(width: nil, alignment: .leading)
                 Text(holdingsScale.format(coin.holdingsUnits)).monospacedDigit()
                     .snapshotColumn(width: SnapshotGrid.holdingsWidth, alignment: .trailing)
-                ChangeCell(units: coin.change1DUnits, percent: coin.change1DPercent, scale: dayScale)
-                ChangeCell(units: coin.change3DUnits, percent: coin.change3DPercent, scale: threeDayScale)
-                ChangeCell(units: coin.change7DUnits, percent: coin.change7DPercent, scale: sevenDayScale)
+                ChangeCell(percent: coin.change1DPercent)
+                ChangeCell(percent: coin.change3DPercent)
+                ChangeCell(percent: coin.change7DPercent)
                 Group {
                     if let date = coin.lastCapturedAt {
                         Text(date, format: .dateTime)
