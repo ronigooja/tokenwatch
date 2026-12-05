@@ -18,6 +18,47 @@ public struct SnapshotSortState<Field: Hashable & Sendable>: Equatable, Sendable
 
 public enum SnapshotCoinSort: Hashable, Sendable { case symbol, lastCaptured, holdings, change1d, change3d, change7d }
 
+public enum SnapshotColumnScale: String, Sendable {
+    case raw = "", thousand = "k", million = "m", billion = "b"
+
+    private var divisor: Double {
+        switch self {
+        case .raw: 1
+        case .thousand: 1e3
+        case .million: 1e6
+        case .billion: 1e9
+        }
+    }
+
+    /// Choose the largest scale no greater than the median absolute finite value, including zeros.
+    /// For an even count use the mean of the middle values; missing values are excluded.
+    /// Empty columns use raw units. Selection uses unrounded values, so rounding never changes a column's scale.
+    public static func select(_ values: [Double?]) -> Self {
+        let sorted = values.compactMap { $0 }.filter(\.isFinite).map { abs($0) }.sorted()
+        guard !sorted.isEmpty else { return .raw }
+        let middle = sorted.count / 2
+        let median = sorted.count.isMultiple(of: 2)
+            ? sorted[middle - 1] / 2 + sorted[middle] / 2 : sorted[middle]
+        switch median {
+        case 1e9...: return .billion
+        case 1e6...: return .million
+        case 1e3...: return .thousand
+        default: return .raw
+        }
+    }
+
+    public var unitLabel: String { self == .raw ? "units" : "\(rawValue) units" }
+
+    public func format(_ value: Double?, signed: Bool = false) -> String {
+        guard let value, value.isFinite else { return "–" }
+        let number = value / divisor
+        let magnitude = String(format: "%.2f", locale: Locale(identifier: "en_US_POSIX"), abs(number))
+        if magnitude != "0.00" && number < 0 { return "-" + magnitude }
+        if signed && number > 0 && magnitude != "0.00" { return "+" + magnitude }
+        return magnitude
+    }
+}
+
 /// Compact amounts for the snapshot screens: `k`, `m`, `b` suffixes with two decimals, always English digits.
 public enum CompactNumber {
     public static func format(_ value: Double, signed: Bool = false) -> String {

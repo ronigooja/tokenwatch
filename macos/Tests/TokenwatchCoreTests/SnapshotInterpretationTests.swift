@@ -23,6 +23,28 @@ final class SnapshotInterpretationTests: XCTestCase {
         XCTAssertEqual(CompactNumber.format(12.3456, signed: true), "+12.35")
     }
 
+    func testColumnScaleUsesMedianAbsoluteValues() {
+        XCTAssertEqual(SnapshotColumnScale.select([nil, 0, -1_000, 3_000]), .thousand)
+        XCTAssertEqual(SnapshotColumnScale.select([0, 1_998]), .raw)
+        XCTAssertEqual(SnapshotColumnScale.select([0, 2_000]), .thousand)
+        XCTAssertEqual(SnapshotColumnScale.select([-1_000_000]), .million)
+        XCTAssertEqual(SnapshotColumnScale.select([1_000_000_000]), .billion)
+        XCTAssertEqual(SnapshotColumnScale.select([nil, .infinity]), .raw)
+        XCTAssertEqual(SnapshotColumnScale.thousand.unitLabel, "k units")
+        XCTAssertEqual(SnapshotColumnScale.raw.unitLabel, "units")
+    }
+
+    func testColumnScaleFormattingDoesNotPromoteAtRoundingBoundary() {
+        XCTAssertEqual(SnapshotColumnScale.thousand.format(999_996), "1000.00")
+        XCTAssertEqual(SnapshotColumnScale.select([999_996]), .thousand)
+        XCTAssertEqual(SnapshotColumnScale.thousand.format(-1_234, signed: true), "-1.23")
+        XCTAssertEqual(SnapshotColumnScale.thousand.format(1_234, signed: true), "+1.23")
+        XCTAssertEqual(SnapshotColumnScale.raw.format(-0.001, signed: true), "0.00")
+        XCTAssertEqual(SnapshotColumnScale.raw.format(0, signed: true), "0.00")
+        XCTAssertEqual(SnapshotColumnScale.raw.format(nil), "–")
+        XCTAssertEqual(SnapshotColumnScale.raw.format(1_234.56, signed: true), "+1234.56")
+    }
+
     func testNullPreviousValuesRemainUnknown() throws {
         let json = #"{"entity_id":"x","entity_name":null,"entity_type":null,"balance_unit":3,"balance_usd":5,"prev_balance_unit":null,"prev_balance_usd":null,"token_balances":null}"#
         let decoded = try APIClient.decoder().decode(SnapshotRow.self, from: Data(json.utf8))
