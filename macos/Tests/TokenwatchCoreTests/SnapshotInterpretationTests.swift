@@ -12,12 +12,12 @@ final class SnapshotInterpretationTests: XCTestCase {
     func testCompactNumberUsesKMBWithTwoDecimals() {
         XCTAssertEqual(CompactNumber.format(0), "0.00")
         XCTAssertEqual(CompactNumber.format(999.5), "999.50")
-        XCTAssertEqual(CompactNumber.format(1_234), "1.23k")
-        XCTAssertEqual(CompactNumber.format(1_234_567), "1.23m")
-        XCTAssertEqual(CompactNumber.format(2_500_000_000), "2.50b")
-        XCTAssertEqual(CompactNumber.format(999_999), "1.00m")
-        XCTAssertEqual(CompactNumber.format(-1_500), "-1.50k")
-        XCTAssertEqual(CompactNumber.format(1_500, signed: true), "+1.50k")
+        XCTAssertEqual(CompactNumber.format(1_234), "1.23K")
+        XCTAssertEqual(CompactNumber.format(1_234_567), "1.23M")
+        XCTAssertEqual(CompactNumber.format(2_500_000_000), "2.50B")
+        XCTAssertEqual(CompactNumber.format(999_999), "1.00M")
+        XCTAssertEqual(CompactNumber.format(-1_500), "-1.50K")
+        XCTAssertEqual(CompactNumber.format(1_500, signed: true), "+1.50K")
         XCTAssertEqual(CompactNumber.format(0, signed: true), "0.00")
         XCTAssertEqual(CompactNumber.format(-0.001), "0.00")
         XCTAssertEqual(CompactNumber.format(12.3456, signed: true), "+12.35")
@@ -30,7 +30,7 @@ final class SnapshotInterpretationTests: XCTestCase {
         XCTAssertEqual(SnapshotColumnScale.select([-1_000_000]), .million)
         XCTAssertEqual(SnapshotColumnScale.select([1_000_000_000]), .billion)
         XCTAssertEqual(SnapshotColumnScale.select([nil, .infinity]), .raw)
-        XCTAssertEqual(SnapshotColumnScale.thousand.unitLabel, "k units")
+        XCTAssertEqual(SnapshotColumnScale.thousand.unitLabel, "K units")
         XCTAssertEqual(SnapshotColumnScale.raw.unitLabel, "units")
     }
 
