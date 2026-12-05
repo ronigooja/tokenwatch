@@ -13,7 +13,7 @@ from starlette.websockets import WebSocketDisconnect
 from tokenwatch.api import create_app
 from tokenwatch.browser.client import BrowserUpstreamClient, _BrowserFailure, sign_payload
 from tokenwatch.browser.config import AccountConfig, BrowserConfig
-from tokenwatch.browser.manager import Manager, ManagerPage
+from tokenwatch.browser.manager import Manager, ManagerError, ManagerPage
 from tokenwatch.browser.transport import LOGIN_URL
 from tokenwatch.config import Settings
 from tokenwatch.db import Account
@@ -22,6 +22,7 @@ from tokenwatch.upstream import Blocked, RateLimited
 
 PROXY = "socks5h://example:example@proxy.example:1080"
 PNG = b"\x89PNG\r\n\x1a\n"
+JPEG = b"\xff\xd8\xffexample"
 SOCKET = Path("/test/manager.sock")
 
 
@@ -82,7 +83,11 @@ class FakeManager:
             result = {"status": self.status, "body": '{"user":"mock"}', "retry_after": self.retry_after,
                       "cf_mitigated": None}
         if op == "screenshot":
-            result = {"png": base64.b64encode(PNG).decode()}
+            if args.get("format") == "jpeg":
+                result = {"image": base64.b64encode(JPEG).decode(), "format": "jpeg"}
+            else:
+                image = base64.b64encode(PNG).decode()
+                result = {"image": image, "format": "png", "png": image}
         if op == "fill_credentials":
             if self.fill_error:
                 return httpx.Response(503, json={"error": {"code": "unavailable", "detail": "saved"}})
@@ -93,6 +98,37 @@ class FakeManager:
 
     def client(self, cfg):
         return BrowserUpstreamClient(cfg, manager=Manager(SOCKET, transport=httpx.MockTransport(self)), clock=lambda: 1234)
+
+
+def test_screenshot_compatibility_and_file(tmp_path):
+    class Stub:
+        def __init__(self):
+            self.calls = []
+            self.reject = False
+            self.legacy = False
+
+        async def call(self, op, profile, name, **args):
+            self.calls.append(args)
+            if self.reject and args:
+                raise ManagerError('invalid')
+            image = PNG if self.legacy or args.get('format') != 'jpeg' else JPEG
+            encoded = base64.b64encode(image).decode()
+            return {'png': encoded} if self.legacy else {'image': encoded, 'format': 'jpeg' if image == JPEG else 'png'}
+
+    async def run():
+        stub = Stub()
+        page = ManagerPage(stub, 'p', 'n')
+        assert await page.png() == (JPEG, 'image/jpeg')
+        await page.screenshot(str(tmp_path / 'shot.png'))
+        assert (tmp_path / 'shot.png').read_bytes() == PNG
+        assert stub.calls[-1] == {'format': 'png'}
+        stub.legacy = True
+        assert await page.png() == (PNG, 'image/png')
+        stub.reject = True
+        assert await page.png() == (PNG, 'image/png')
+        assert await page.png() == (PNG, 'image/png')
+        assert stub.calls[-3:] == [{'format': 'jpeg'}, {}, {}]
+    asyncio.run(run())
 
 
 def test_config_requires_unique_complete_operator_mapping(tmp_path):
@@ -250,7 +286,8 @@ def test_ticket_scoped_login_finish_and_account_mutations(tmp_path):
         assert client.get(path).status_code == 200
         base = path.rsplit("/", 1)[0]
         image = client.get(base + "/screen.png")
-        assert image.status_code == 200 and image.content == PNG
+        assert image.status_code == 200 and image.content == JPEG
+        assert image.headers['content-type'] == 'image/jpeg'
         assert image.headers["cache-control"] == "no-store"
         with pytest.raises(WebSocketDisconnect):
             with client.websocket_connect(base + "/websockify"):

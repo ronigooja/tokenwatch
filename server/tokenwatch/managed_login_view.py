@@ -30,6 +30,7 @@ const stage = document.getElementById('stage');
 const KEYS = new Set(["Enter", "Tab", "Shift+Tab", "Backspace", "Delete", "Home", "End",
   "PageUp", "PageDown", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]);
 let imageURL, ended = false, busy = false;
+let refreshTimer, refreshing = false, refreshAgain = false;
 let committed = null, addressEdited = false, addressFocused = false, addressChain = Promise.resolve();
 let navigationRevision = 0;
 const pending = [];
@@ -43,6 +44,11 @@ function fit() {
 screen.addEventListener('load', fit);
 window.addEventListener('resize', fit);
 async function refresh() {
+  if (ended) return;
+  clearTimeout(refreshTimer);
+  refreshTimer = undefined;
+  if (refreshing) { refreshAgain = true; return; }
+  refreshing = true;
   try {
     const reply = await fetch('screen.png', {cache:'no-store'});
     if (reply.ok) {
@@ -57,7 +63,11 @@ async function refresh() {
       screen.hidden = true;
     }
   } catch { screen.hidden = true; }
-  if (!ended) setTimeout(refresh, 1000);
+  refreshing = false;
+  if (!ended) {
+    if (refreshAgain) { refreshAgain = false; refresh(); }
+    else refreshTimer = setTimeout(refresh, 250);
+  }
 }
 async function drain() {
   if (busy) return;
@@ -67,14 +77,24 @@ async function drain() {
       const reply = await fetch('input', {method:'POST', headers:{'Content-Type':'application/json'},
         body:JSON.stringify(pending.shift())});
       if (!reply.ok) break;
+      refresh();
     } catch { break; }
   }
   pending.length = 0;
   busy = false;
 }
 function queue(items) {
-  if (ended || screen.hidden || pending.length + items.length > 64) return false;
-  pending.push(...items);
+  if (ended || screen.hidden) return false;
+  const merged = pending.slice();
+  for (const item of items) {
+    const last = merged[merged.length - 1];
+    if (item.kind === 'wheel' && last && last.kind === 'wheel') {
+      const clamp = n => Math.max(-1200, Math.min(1200, n));
+      merged[merged.length - 1] = {...last, delta_x:clamp(last.delta_x + item.delta_x), delta_y:clamp(last.delta_y + item.delta_y)};
+    } else merged.push(item);
+  }
+  if (merged.length > 64) return false;
+  pending.splice(0, pending.length, ...merged);
   drain();
   return true;
 }
@@ -184,6 +204,7 @@ async function navigate(text, url) {
       committed = data.url;
       showError('');
       if (address.value === text) { address.value = committed; addressEdited = false; }
+      refresh();
       return;
     }
     if (reply.status === 404 || reply.status === 410) { end(); return; }
@@ -259,7 +280,8 @@ async def asset(logins, ticket, name):
     if name == "browser.js":
         return Response(SCRIPT, media_type="text/javascript", headers=HEADERS)
     if name == "screen.png":
-        return Response(await _operate(logins, ticket), media_type="image/png", headers=HEADERS)
+        image, media_type = await _operate(logins, ticket)
+        return Response(image, media_type=media_type, headers=HEADERS)
     raise HTTPException(404, "Not found", headers=HEADERS)
 
 

@@ -26,10 +26,11 @@ class El {
 const settle = async () => { for (let i = 0; i < 30; i++) await new Promise(r => setImmediate(r)); };
 let timers = [];
 const tick = async () => { const due = timers.splice(0); for (const fn of due) await fn(); await settle(); };
-let posts = [], navigates = [], screenStatus = 200, navigateStatus = 204;
+let posts = [], navigates = [], screenStatus = 200, navigateStatus = 204, screens = 0, timerDelays = [];
+let blockScreen = false, releaseScreen, activeScreens = 0, maxScreens = 0;
 let locationStatus = 200, locationURL = 'https://arkm.com/';
 async function open() {
-  posts = []; navigates = []; screenStatus = 200; navigateStatus = 204; timers = [];
+  posts = []; navigates = []; screenStatus = 200; navigateStatus = 204; timers = []; screens = 0; timerDelays = [];
   const elements = {screen: new El(), input: new El(), address: new El(), addressError: new El(),
     stage: new El()};
   elements.stage.clientHeight = 300;
@@ -37,7 +38,12 @@ async function open() {
     documentElement: {clientWidth: 800, clientHeight: 600}};
   const window = {addEventListener() {}};
   const fetch = async (url, options = {}) => {
-    if (url === 'screen.png') return {ok: screenStatus === 200, status: screenStatus, blob: async () => ({})};
+    if (url === 'screen.png') {
+      screens++; activeScreens++; maxScreens = Math.max(maxScreens, activeScreens);
+      if (blockScreen) await new Promise(resolve => { releaseScreen = resolve; });
+      activeScreens--;
+      return {ok: screenStatus === 200, status: screenStatus, blob: async () => ({})};
+    }
     if (url === 'location') return {ok: locationStatus === 200, status: locationStatus,
       json: async () => ({url: locationURL})};
     if (url === 'navigate') {
@@ -51,14 +57,16 @@ async function open() {
     static createObjectURL() { return 'blob:x'; }
     static revokeObjectURL() {}
   }
-  const api = new Function('document', 'fetch', 'URL', 'setTimeout', 'window',
-    script + '\nreturn {refresh};')(document, fetch, URL, fn => timers.push(fn), window);
+  const api = new Function('document', 'fetch', 'URL', 'setTimeout', 'clearTimeout', 'window',
+    script + '\nreturn {refresh};')(document, fetch, URL, (fn, delay) => { timers.push(fn); timerDelays.push(delay); return fn; },
+      fn => { timers = timers.filter(timer => timer !== fn); }, window);
   await settle();
   return {...elements, refresh: api.refresh};
 }
 (async () => {
   const out = {};
-  let {screen, input} = await open();
+  let {screen, input, refresh} = await open();
+  out.initialDelays = timerDelays.slice();
   out.initialFocus = input.focused;
   screen.src = 'blob:x';
   screen.emit('load');
@@ -67,6 +75,7 @@ async function open() {
   await settle();
   out.clickFocus = input.focused;
   out.click = posts.splice(0);
+  out.screensAfterClick = screens;
 
   input.value = 'a'; input.emit('input', {isComposing: false}); await settle();
   out.typed = posts.splice(0); out.typedValue = input.value;
@@ -102,6 +111,20 @@ async function open() {
   await settle();
   out.wheelDefault = wheel.defaultPrevented;
   out.wheel = posts.splice(0);
+  screen.emit('wheel', {deltaX: 0, deltaY: 400, deltaMode: 0});
+  screen.emit('wheel', {deltaX: 0, deltaY: 800, deltaMode: 0});
+  screen.emit('wheel', {deltaX: 0, deltaY: 800, deltaMode: 0});
+  await settle();
+  out.wheelBurst = posts.splice(0);
+  blockScreen = true; const before = screens; const waiting = refresh();
+  await settle();
+  screen.emit('click', {clientX: 10, clientY: 5});
+  screen.emit('click', {clientX: 10, clientY: 5});
+  await settle();
+  out.duringBlocked = screens - before;
+  blockScreen = false; releaseScreen(); await waiting; await settle();
+  out.afterBlocked = screens - before; out.maxScreens = maxScreens;
+  posts.splice(0);
 
   const long = 'a'.repeat(1023) + '\u{1F600}' + 'b'.repeat(10);
   input.emit('paste', {clipboardData: {getData: () => long}}); await settle();
@@ -209,6 +232,11 @@ def test_login_view_fits_viewport_proportionally_below_address_bar():
 
 def test_login_view_direct_keyboard_mouse_and_paste_behaviour():
     out = _run_script()
+    assert sorted(out["initialDelays"]) == [250, 1000]
+    assert out["screensAfterClick"] == 2
+    assert (out["duringBlocked"], out["afterBlocked"], out["maxScreens"]) == (1, 2, 1)
+    assert out["wheelBurst"] == [{"kind": "wheel", "delta_x": 0, "delta_y": 400},
+                                 {"kind": "wheel", "delta_x": 0, "delta_y": 1200}]
     assert out["initialFocus"] is False
     assert out["clickFocus"] is True
     assert out["click"] == [{"kind": "click", "x": 20, "y": 10}]

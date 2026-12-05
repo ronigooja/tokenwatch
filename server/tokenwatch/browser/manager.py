@@ -52,6 +52,7 @@ class ManagerPage:
         self._context = ""
         self._rng = rng if rng is not None else random.Random()
         self._viewport = None
+        self._legacy_screenshot = False
 
     async def call(self, op, **args):
         return await self.manager.call(op, self.profile_id, self.name, **args)
@@ -146,18 +147,30 @@ class ManagerPage:
             raise ManagerError("invalid_response")
         return result["filled"]
 
-    async def png(self):
-        result = await self.call("screenshot")
+    async def _image(self, *, png=False):
         try:
-            png = base64.b64decode(result["png"], validate=True)
+            result = await self.call("screenshot", **({} if self._legacy_screenshot else {"format": "png" if png else "jpeg"}))
+        except ManagerError as error:
+            if error.code != "invalid" or self._legacy_screenshot:
+                raise
+            self._legacy_screenshot = True
+            result = await self.call("screenshot")
+        try:
+            fmt = result["format"] if "image" in result else "png"
+            image = base64.b64decode(result["image"] if "image" in result else result["png"], validate=True)
         except (KeyError, TypeError, ValueError, binascii.Error):
             raise ManagerError("invalid_response") from None
-        if not png.startswith(b"\x89PNG\r\n\x1a\n"):
+        if fmt not in ("png", "jpeg") or (png and fmt != "png") or not image.startswith(
+                b"\x89PNG\r\n\x1a\n" if fmt == "png" else b"\xff\xd8\xff"):
             raise ManagerError("invalid_response")
-        return png
+        return image, "image/" + fmt
+
+    async def png(self):
+        return await self._image()
 
     async def screenshot(self, path: str):
-        Path(path).write_bytes(await self.png())
+        image, _ = await self._image(png=True)
+        Path(path).write_bytes(image)
 
     async def close(self):
         try:
