@@ -25,8 +25,7 @@ from .collectors import Collectors, snapshot_coins
 from .config import load_settings
 from .login_session import LoginSessions
 from . import novnc, managed_login_navigation
-from .db import (Account, CatalogCache, CatalogExclusion, CatalogSettings, ChainObservation, Coin, CoinMapping, DailyBalance,
-                 DailyCollection, Event, Exclusion, FuturesMapping, Job, PushLog, Rule, Snapshot,
+from .db import (Account, CatalogCache, CatalogExclusion, CatalogSettings, ChainObservation, Coin, CoinMapping, Event, Exclusion, FuturesMapping, Job, PushLog, Rule, Snapshot,
                  SnapshotCapture, SnapshotRow, Subscription, Transfer, TransferCoin, now, open_store)
 from .scheduler import AccountUnavailable, DistributionWait, RequestGate, Scheduler
 from .upstream import UpstreamError
@@ -201,7 +200,7 @@ def create_app(settings=None, upstream=None, *, catalog_transport=None, run_sche
                 app.state.collectors = collectors
                 if run_scheduler:
                     scheduler = Scheduler(store, config, {
-                        "daily": collectors.daily, "transfers": collectors.transfers, "coin_catalog": catalog.refresh,
+                        "transfers": collectors.transfers, "coin_catalog": catalog.refresh,
                         "snapshots": collectors.snapshots,
                     }, gate=gate)
                     task = asyncio.create_task(scheduler.run())
@@ -643,27 +642,23 @@ def create_app(settings=None, upstream=None, *, catalog_transport=None, run_sche
         row.read_at = (row.read_at or now()) if body.read else None
         return row
 
-    @app.get("/balances", response_model=s.BalanceCurve, dependencies=auth)
-    def balance_curve(coin_id: s.CoinRef, entity_id: Annotated[list[str], Query(min_length=1, max_length=100)], db: DB,
-                      start: date | None = None, end: date | None = None):
-        find(db, Coin, coin_id)
-        query = select(DailyBalance).where(DailyBalance.coin_id == coin_id, DailyBalance.entity_id.in_(entity_id))
+    @app.get("/snapshot-curve", response_model=s.BalanceCurve, dependencies=auth)
+    def snapshot_curve(coin_id: str, entity_id: Annotated[list[str], Query(min_length=1, max_length=100)], db: DB,
+                       start: date | None = None, end: date | None = None):
+        day = func.date(Snapshot.created_at)
+        ranked = add_bounds(select(Snapshot.id.label("id"), day.label("day"), Snapshot.truncated.label("truncated"),
+            func.row_number().over(partition_by=day, order_by=(Snapshot.created_at.desc(), Snapshot.id.desc())).label("rank")
+        ).where(Snapshot.automatic_pricing_id == coin_id), day,
+            start.isoformat() if start else None, end.isoformat() if end else None).subquery()
+        chosen = select(ranked.c.id, ranked.c.day, ranked.c.truncated).where(ranked.c.rank == 1).subquery()
+        days = db.execute(select(chosen.c.day, chosen.c.truncated).order_by(chosen.c.day)).mappings().all()
         series = {entity: [] for entity in entity_id}
-        for row in db.scalars(add_bounds(query, DailyBalance.day, start, end).order_by(DailyBalance.day)):
+        rows = db.execute(select(chosen.c.day, SnapshotRow.entity_id, SnapshotRow.entity_name, SnapshotRow.balance_unit)
+            .join(SnapshotRow, SnapshotRow.snapshot_id == chosen.c.id)
+            .where(SnapshotRow.entity_id.in_(entity_id)).order_by(chosen.c.day)).mappings()
+        for row in rows:
             series[row.entity_id].append(row)
-        days = add_bounds(select(DailyCollection).where(DailyCollection.coin_id == coin_id), DailyCollection.day, start, end)
-        return {"coin_id": coin_id, "days": db.scalars(days.order_by(DailyCollection.day)).all(), "series": series}
-
-    @app.get("/coins/{coin_id}/entities", response_model=list[s.EntityBalanceOut], dependencies=auth)
-    def coin_entities(coin_id: s.CoinRef, db: DB, days: Annotated[int, Query(ge=1, le=36500)] = 30):
-        find(db, Coin, coin_id)
-        latest = select(DailyBalance.entity_id, func.max(DailyBalance.day).label("day")).where(
-            DailyBalance.coin_id == coin_id,
-            DailyBalance.day >= now().date() - timedelta(days=days - 1),
-        ).group_by(DailyBalance.entity_id).subquery()
-        return db.scalars(select(DailyBalance).join(latest, (DailyBalance.entity_id == latest.c.entity_id) &
-            (DailyBalance.day == latest.c.day)).where(DailyBalance.coin_id == coin_id)
-            .order_by(DailyBalance.entity_id)).all()
+        return {"coin_id": coin_id, "days": days, "series": series}
 
     @app.get("/snapshot-coins", response_model=list[s.SnapshotCoinOut], dependencies=auth)
     def list_snapshot_coins(db: DB):
@@ -671,7 +666,8 @@ def create_app(settings=None, upstream=None, *, catalog_transport=None, run_sche
         retained = select(Snapshot.automatic_pricing_id.label("id"), func.count().label("count")).where(
             Snapshot.automatic_pricing_id.is_not(None)).group_by(Snapshot.automatic_pricing_id).subquery()
         ids = select(coins.c.id).union(select(retained.c.id)).subquery()
-        symbol = func.coalesce(coins.c.symbol, SnapshotCapture.last_symbol).label("symbol")
+        historical_symbol = select(func.min(Coin.symbol)).where(Coin.pricing_id == ids.c.id).correlate(ids).scalar_subquery()
+        symbol = func.coalesce(coins.c.symbol, SnapshotCapture.last_symbol, historical_symbol, ids.c.id).label("symbol")
         return db.execute(select(ids.c.id, symbol, SnapshotCapture.last_captured_at,
             func.coalesce(retained.c.count, 0).label("snapshot_count")).outerjoin(
                 coins, coins.c.id == ids.c.id).outerjoin(SnapshotCapture, SnapshotCapture.pricing_id == ids.c.id).outerjoin(

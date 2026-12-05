@@ -126,25 +126,6 @@ class Exclusion(Base):
     reason: Mapped[str]
 
 
-class DailyCollection(Base):
-    __tablename__ = "daily_collections"
-    day: Mapped[date] = mapped_column("date", primary_key=True)
-    coin_id: Mapped[str] = mapped_column(ForeignKey("coins.id"), primary_key=True)
-    truncated: Mapped[bool]
-
-
-class DailyBalance(Base):
-    __tablename__ = "daily_entity_balances"
-    day: Mapped[date] = mapped_column("date", primary_key=True)
-    coin_id: Mapped[str] = mapped_column(ForeignKey("coins.id"), primary_key=True)
-    entity_id: Mapped[str] = mapped_column(primary_key=True)
-    entity_name: Mapped[str | None]
-    entity_type: Mapped[str | None]
-    balance_unit: Mapped[float]
-    balance_usd: Mapped[float]
-    __table_args__ = (Index("ix_balance_curve", "coin_id", "entity_id", "date"),)
-
-
 class Snapshot(Base):
     __tablename__ = "snapshots"
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
@@ -305,7 +286,7 @@ def open_store(path: Path):
             Base.metadata.create_all(connection)
         elif version == 1:
             migrate_v1(connection)
-        elif version not in (2, 3, 4, 5, 6, 7, 8, 9, 10, 11):
+        elif version not in (2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12):
             raise RuntimeError(f"Unsupported database schema version: {version}")
         if version == 2:
             connection.exec_driver_sql("ALTER TABLE jobs ADD COLUMN last_error VARCHAR")
@@ -357,7 +338,42 @@ def open_store(path: Path):
         if version < 11:
             connection.exec_driver_sql("UPDATE jobs SET options=json_set(options, '$.balance_min', 100000) "
                                        "WHERE kind='snapshots' AND json_type(options, '$.balance_min') IS NULL")
-        connection.execute(text("PRAGMA user_version=11"))
+        if version < 12:
+            execute = connection.exec_driver_sql
+            row_indexes = [row[0] for row in execute(
+                "SELECT sql FROM sqlite_master WHERE type='index' AND tbl_name='snapshot_rows' AND sql IS NOT NULL")]
+            execute("ALTER TABLE snapshot_rows RENAME TO snapshot_rows_old")
+            SnapshotRow.__table__.create(connection)
+            execute("INSERT INTO snapshot_rows SELECT * FROM snapshot_rows_old")
+            execute("DROP TABLE snapshot_rows_old")
+            for index_sql in row_indexes:
+                execute(index_sql)
+            tables = {row[0] for row in execute("SELECT name FROM sqlite_master WHERE type='table'")}
+            if {"daily_collections", "daily_entity_balances"} <= tables:
+                execute("""CREATE TEMP TABLE daily_backfill AS
+                    SELECT c.pricing_id, d.date, MIN(c.id) AS coin_id
+                    FROM daily_collections d JOIN coins c ON c.id=d.coin_id
+                    WHERE c.pricing_id IS NOT NULL AND c.pricing_id != ''
+                    GROUP BY c.pricing_id, d.date""")
+                execute("CREATE TEMP TABLE snapshot_backfill_start AS SELECT COALESCE(MAX(id), 0) AS id FROM snapshots")
+                execute("""INSERT INTO snapshots (created_at, interval, balance_min, pricing_ids, truncated, automatic_pricing_id)
+                    SELECT b.date || ' 00:00:00.000000', '7d',
+                      (SELECT json_extract(options, '$.balance_min') FROM jobs WHERE kind='daily' ORDER BY id LIMIT 1),
+                      json_array(b.pricing_id), d.truncated, b.pricing_id
+                    FROM daily_backfill b JOIN daily_collections d ON d.coin_id=b.coin_id AND d.date=b.date
+                    ORDER BY b.pricing_id, b.date""")
+                execute("""INSERT INTO snapshot_rows (snapshot_id, entity_id, entity_name, entity_type, balance_unit, balance_usd)
+                    SELECT s.id, e.entity_id, e.entity_name, e.entity_type, e.balance_unit, e.balance_usd
+                    FROM daily_backfill b JOIN daily_entity_balances e ON e.coin_id=b.coin_id AND e.date=b.date
+                    JOIN snapshots s ON s.automatic_pricing_id=b.pricing_id AND s.created_at=b.date || ' 00:00:00.000000'
+                    WHERE s.id > (SELECT id FROM snapshot_backfill_start)""")
+                execute("DROP TABLE daily_backfill")
+                execute("DROP TABLE snapshot_backfill_start")
+            execute("UPDATE jobs SET interval_seconds=86400 WHERE kind='snapshots'")
+            execute("DELETE FROM jobs WHERE kind='daily'")
+            execute("DROP TABLE IF EXISTS daily_entity_balances")
+            execute("DROP TABLE IF EXISTS daily_collections")
+        connection.execute(text("PRAGMA user_version=12"))
         connection.commit()
         connection.execute(text("PRAGMA foreign_keys=ON"))
     return sessionmaker(engine, expire_on_commit=False)

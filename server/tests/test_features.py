@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 from test_core import core, enable_snapshot_job, settings, transfer
 from tokenwatch.api import create_app
 from tokenwatch.coins import public_json
-from tokenwatch.db import Account, Coin, DailyBalance, now
+from tokenwatch.db import Account, Coin, now
 from tokenwatch.upstream import AuthRequired, BadResponse, Blocked, RateLimited
 
 
@@ -88,25 +88,6 @@ def test_session_ttl(core):
         assert await gate.account_status("a") == "logged_in"
     asyncio.run(run())
     assert len(fake.calls) == 3
-
-
-def test_entity_selection_api(settings):
-    app = create_app(settings, run_scheduler=False)
-    with TestClient(app) as client:
-        client.headers.update({"Authorization": "Bearer test-token"})
-        with app.state.store.begin() as db:
-            db.add(Coin(id="ABC", symbol="ABC"))
-            db.flush()
-            for ago, entity, amount in [(0, "a", 2), (1, "a", 1), (2, "b", 3), (40, "old", 4)]:
-                db.add(DailyBalance(coin_id="ABC", day=now().date()-timedelta(days=ago), entity_id=entity,
-                                   entity_name=entity.upper(), entity_type="exchange", balance_unit=amount,
-                                   balance_usd=amount * 100))
-        result = client.get("/coins/ABC/entities?days=3").json()
-        assert [row["entity_id"] for row in result] == ["a", "b"]
-        assert result[0]["balance_unit"] == 2
-        assert len(client.get("/coins/ABC/entities?days=1").json()) == 1
-        assert client.get("/coins/ABC/entities?days=0").status_code == 422
-        assert client.get("/coins/missing/entities").status_code == 404
 
 
 def test_public_request_bounded_backoff_and_validation():

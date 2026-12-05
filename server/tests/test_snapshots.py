@@ -47,7 +47,7 @@ def test_automatic_snapshot_rotation_waits_failure_and_restart(core, settings):
         assert not fake.calls
         with store.begin() as db:
             job = db.get(Job, job_id)
-            assert job.enabled and job.interval_seconds == 604800
+            assert job.enabled and job.interval_seconds == 86400
             job.interval_seconds = 300
             job.next_run = 0
         await tick(scheduler)
@@ -271,7 +271,7 @@ def test_snapshot_api_filters_and_jobs(settings):
         assert detail == summary and summary["interval"] == "7d"
         assert [row["entity_id"] for row in rows] == ["a", "z"]
         assert rows[0] == {"entity_id": "a", "entity_name": None, "entity_type": None, "balance_unit": 7,
-                           "balance_usd": None, "prev_balance_unit": 3, "prev_balance_usd": None}
+                           "balance_usd": None, "prev_balance_unit": 3, "prev_balance_usd": None, "token_balances": []}
         assert client.get("/snapshots/1").status_code == 404
         assert client.post("/snapshots", json={}).status_code == 405
         job, = client.get("/jobs").json()
@@ -301,11 +301,11 @@ def test_v8_migration_removes_manual_snapshots_and_seeds_once(settings):
     store.kw["bind"].dispose()
     migrated = open_store(settings.database)
     with migrated.begin() as db:
-        assert db.scalar(text("PRAGMA user_version")) == 11
+        assert db.scalar(text("PRAGMA user_version")) == 12
         assert db.get(Snapshot, 7) is None
         assert db.get(SnapshotRow, (7, "entity")) is None
         job = db.scalar(select(Job).where(Job.kind == "snapshots"))
-        assert job.enabled and job.interval_seconds == 604800
+        assert job.enabled and job.interval_seconds == 86400
         db.delete(job)
     migrated.kw["bind"].dispose()
     reopened = open_store(settings.database)
@@ -347,7 +347,7 @@ def test_v9_migration_removes_only_manual_snapshots_and_their_rows(settings):
     for _ in range(2):
         migrated = open_store(settings.database)
         with migrated() as db:
-            assert db.scalar(text("PRAGMA user_version")) == 11
+            assert db.scalar(text("PRAGMA user_version")) == 12
             assert db.scalar(text("PRAGMA foreign_keys")) == 1
             assert db.execute(text("PRAGMA foreign_key_check")).all() == []
             first, second = db.scalars(select(Snapshot).order_by(Snapshot.id)).all()
@@ -365,7 +365,7 @@ def test_v9_migration_removes_only_manual_snapshots_and_their_rows(settings):
             schedule = db.get(SnapshotSchedule, 1)
             assert (schedule.next_slot_at, schedule.pending_spacing) == (1200, 100)
             job = db.scalars(select(Job).where(Job.kind == "snapshots")).one()
-            assert (job.enabled, job.interval_seconds, job.next_run, job.wait_reason) == (False, 600, 1250, "test_wait")
+            assert (job.enabled, job.interval_seconds, job.next_run, job.wait_reason) == (False, 86400, 1250, "test_wait")
         migrated.kw["bind"].dispose()
 
 
@@ -407,3 +407,54 @@ def test_v10_snapshot_floor_migration_preserves_history(settings):
     with reopened() as db:
         assert db.scalar(select(Job).where(Job.kind == "snapshots")).options == {"balance_min": 42}
     reopened.kw["bind"].dispose()
+
+
+def test_v11_daily_backfill_and_reopen(settings):
+    store = open_store(settings.database)
+    with store.begin() as db:
+        db.add_all([Coin(id='a', symbol='A', pricing_id='same'), Coin(id='b', symbol='B', pricing_id='same')])
+        db.add(Snapshot(id=50, created_at=datetime(2026, 1, 1), interval='7d', automatic_pricing_id='same', truncated=False))
+        db.add(Job(kind='daily', options={'balance_min': 77}, interval_seconds=60, enabled=True))
+        db.flush()
+        db.execute(text('CREATE TABLE daily_collections (date DATE, coin_id VARCHAR, truncated BOOLEAN, PRIMARY KEY (date, coin_id))'))
+        db.execute(text('CREATE TABLE daily_entity_balances (date DATE, coin_id VARCHAR, entity_id VARCHAR, entity_name VARCHAR, entity_type VARCHAR, balance_unit FLOAT, balance_usd FLOAT, PRIMARY KEY (date, coin_id, entity_id))'))
+        db.execute(text("INSERT INTO daily_collections VALUES ('2026-01-01','a',1),('2026-01-01','b',0),('2026-01-02','b',0)"))
+        db.execute(text("INSERT INTO daily_entity_balances VALUES ('2026-01-01','a','e','A','x',1,2),('2026-01-01','b','e','B','x',9,9),('2026-01-02','b','f',NULL,NULL,3,4)"))
+        db.execute(text('PRAGMA user_version=11'))
+    store.kw['bind'].dispose()
+    for _ in range(2):
+        store = open_store(settings.database)
+        with store() as db:
+            snapshots = db.scalars(select(Snapshot).order_by(Snapshot.id)).all()
+            assert len(snapshots) == 3 and snapshots[0].id == 50
+            assert [(s.created_at, s.truncated, s.balance_min, s.pricing_ids) for s in snapshots[1:]] == [
+                (datetime(2026, 1, 1), True, 77, ['same']), (datetime(2026, 1, 2), False, 77, ['same'])]
+            rows = db.scalars(select(SnapshotRow).order_by(SnapshotRow.snapshot_id)).all()
+            assert [(r.entity_id, r.balance_unit, r.prev_balance_unit, r.prev_balance_usd, r.token_balances) for r in rows] == [('e', 1, None, None, None), ('f', 3, None, None, None)]
+            assert db.scalar(select(Job.interval_seconds).where(Job.kind == 'snapshots')) == 86400
+            assert db.scalar(select(Job).where(Job.kind == 'daily')) is None
+            assert db.scalar(text('PRAGMA user_version')) == 12
+            assert not db.execute(text("SELECT name FROM sqlite_master WHERE name IN ('daily_collections','daily_entity_balances')")).all()
+        store.kw['bind'].dispose()
+
+
+def test_snapshot_curve_latest_gaps_bounds_and_auth(settings):
+    app = create_app(settings, run_scheduler=False)
+    with TestClient(app) as client:
+        assert client.get('/snapshot-curve', params={'coin_id': 'x', 'entity_id': 'e'}).status_code == 401
+        client.headers.update({'Authorization': 'Bearer test-token'})
+        with app.state.store.begin() as db:
+            db.add_all([Snapshot(id=1, created_at=datetime(2026, 1, 1, 12), interval='7d', automatic_pricing_id='x', truncated=False),
+                        Snapshot(id=2, created_at=datetime(2026, 1, 1, 12), interval='7d', automatic_pricing_id='x', truncated=True),
+                        Snapshot(id=3, created_at=datetime(2026, 1, 3), interval='7d', automatic_pricing_id='x', truncated=False)])
+            db.flush()
+            db.add_all([SnapshotRow(snapshot_id=1, entity_id='e', balance_unit=100), SnapshotRow(snapshot_id=2, entity_id='e', balance_unit=2), SnapshotRow(snapshot_id=3, entity_id='other', balance_unit=3)])
+        params = [('coin_id', 'x'), ('entity_id', 'e'), ('entity_id', 'missing')]
+        result = client.get('/snapshot-curve', params=params).json()
+        assert result['days'] == [{'day': '2026-01-01', 'truncated': True}, {'day': '2026-01-03', 'truncated': False}]
+        assert result['series'] == {'e': [{'day': '2026-01-01', 'entity_id': 'e', 'entity_name': None, 'balance_unit': 2}], 'missing': []}
+        assert client.get('/snapshot-curve', params=params + [('start', '2026-01-02')]).json()['series']['e'] == []
+        assert client.get('/snapshot-curve', params=params + [('end', '2026-01-01')]).json()['days'] == result['days'][:1]
+        assert client.get('/snapshot-curve', params={'coin_id': 'unknown', 'entity_id': 'e'}).json() == {'coin_id': 'unknown', 'days': [], 'series': {'e': []}}
+        detail = client.get('/snapshots/2').json()['rows'][0]
+        assert detail['prev_balance_unit'] is None and detail['prev_balance_usd'] is None and detail['token_balances'] is None

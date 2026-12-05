@@ -1,10 +1,10 @@
 import math
 import time
-from datetime import date, datetime, timedelta, timezone
+from datetime import datetime, timezone
 
 from sqlalchemy import func, select
 
-from .db import (Coin, DailyBalance, DailyCollection, Exclusion, Job, Snapshot, SnapshotCapture, SnapshotRow, SnapshotSchedule,
+from .db import (Coin, Exclusion, Job, Snapshot, SnapshotCapture, SnapshotRow, SnapshotSchedule,
                  Subscription, Transfer, TransferCoin, TransferCursor, now)
 from .rules import alert, evaluate
 from .scheduler import DistributionWait
@@ -181,48 +181,6 @@ class Collectors:
             cursor.ids = list(rows) or (baseline.ids if baseline else [])
             cursor.last_poll, cursor.rate, cursor.interval = stamp, rate, interval
         return stamp + interval
-
-    async def daily(self, job):
-        day = self.today()
-        with self.store() as db:
-            coin = db.scalar(eligible_coins().where(~select(DailyCollection.coin_id).where(
-                DailyCollection.coin_id == Coin.id, DailyCollection.day == day).exists()).order_by(Coin.id).limit(1))
-        if coin:
-            await self.daily_coin(job.account_id, coin, day, job.options["balance_min"])
-            return self.clock()
-        if self.catalog is not None and await self.catalog.match_next(job):
-            return self.clock()
-        midnight = datetime.combine(day + timedelta(days=1), datetime.min.time(), timezone.utc).timestamp()
-        return min(self.clock() + job.interval_seconds, max(midnight, self.clock()))
-
-    async def daily_coin(self, account_id, coin, day: date, balance_min):
-        rows = await self.gate.get(account_id, BALANCE_PATH, balance_params("7d", balance_min, [coin.pricing_id]),
-                                   lambda payload: parse_balances(payload, require_totals=True))
-        truncated = len(rows) == BALANCE_LIMIT
-        with self.store.begin() as db:
-            if db.get(DailyCollection, (day, coin.id)) or db.scalar(eligible_coins().where(
-                Coin.id == coin.id, Coin.pricing_id == coin.pricing_id)) is None:
-                return
-            db.add(DailyCollection(day=day, coin_id=coin.id, truncated=truncated))
-            if truncated:
-                alert(db, f"daily_truncated:{coin.id}:{day}", "daily_truncated", {"date": str(day)}, coin.id)
-            previous_day = day - timedelta(days=1)
-            previous = {row.entity_id: row for row in db.scalars(select(DailyBalance).where(
-                DailyBalance.coin_id == coin.id, DailyBalance.day == previous_day))}
-            for row in rows:
-                fields = {key: value for key, value in row.items() if not key.startswith("prev_") and key != "token_balances"}
-                db.add(DailyBalance(day=day, coin_id=coin.id, **fields))
-                old = previous.get(row["entity_id"])
-                if old is None or (old.balance_usd == row["balance_usd"] and old.balance_unit == row["balance_unit"]):
-                    continue
-                usd_change = row["balance_usd"] - old.balance_usd
-                unit_change = row["balance_unit"] - old.balance_unit
-                evaluate(db, "balance_diff", f"{day}:{row['entity_id']}", coin.id, {
-                    "entity_id": row["entity_id"], "entities": [row["entity_id"]], "date": str(day),
-                    "usd": usd_change, "balance_unit_change": unit_change,
-                    "balance_change_pct": 100 * unit_change / abs(old.balance_unit) if old.balance_unit else None,
-                    "direction": "increase" if (unit_change or usd_change) > 0 else "decrease",
-                })
 
     async def snapshots(self, job):
         if job.options.get("balance_min") is None:

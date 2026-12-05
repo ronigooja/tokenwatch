@@ -13,7 +13,7 @@ from sqlalchemy import func, select, text
 from tokenwatch.api import create_app
 from tokenwatch.collectors import Collectors
 from tokenwatch.config import Settings, load_settings
-from tokenwatch.db import (Account, Coin, DailyBalance, DailyCollection, Event, Exclusion,
+from tokenwatch.db import (Account, Coin, Event, Exclusion,
                            Job, PushLog, Rule, Subscription, Transfer, TransferCursor, open_store)
 from tokenwatch.scheduler import AccountUnavailable, RequestGate, Scheduler
 from tokenwatch.upstream import AuthRequired, BadResponse, Blocked, RateLimited, RequestRejected
@@ -277,7 +277,7 @@ def test_config_environment_and_migration(settings, tmp_path, monkeypatch):
         store = open_store(loaded.database)
         with store() as db:
             assert db.scalar(text("PRAGMA journal_mode")) == "wal"
-            assert db.scalar(text("PRAGMA user_version")) == 11
+            assert db.scalar(text("PRAGMA user_version")) == 12
         store.kw["bind"].dispose()
 
 
@@ -431,39 +431,6 @@ def test_transfers_dedup_adaptive_and_gap(core):
         assert int(params["offset"]) + int(params["limit"]) <= 100
 
 
-def test_daily_truncation_exclusion_and_balance_rule(core):
-    store, fake, _, _, collectors = core
-    with store.begin() as db:
-        db.add(Coin(id="NO", symbol="NO", pricing_id="no", status="supported"))
-        db.add(Rule(name="daily", enabled=True, source="balance_diff", level="normal", push=False,
-                    conditions={"min_balance_change_pct": 50, "direction": "increase"}))
-        db.flush()
-        db.add(Exclusion(coin_id="NO", reason="test"))
-    fake.responses.extend([[balance(str(i)) for i in range(50)], [balance("0", 2)]])
-    day = date(2026, 1, 10)
-    collectors.today = lambda: day
-    job = SimpleNamespace(account_id="a", options={"balance_min": 200}, interval_seconds=3600)
-
-    async def run():
-        await collectors.daily(job)
-        await collectors.daily(job)
-
-    asyncio.run(run())
-    day = date(2026, 1, 11)
-    asyncio.run(collectors.daily(job))
-    with store() as db:
-        assert db.get(DailyCollection, (date(2026, 1, 10), "ABC")).truncated
-        assert not db.get(DailyCollection, (day, "ABC")).truncated
-        assert db.get(DailyBalance, (day, "ABC", "0")).balance_unit == 2
-        assert db.scalar(select(func.count()).select_from(DailyBalance)) == 51
-        events = {event.kind: event for event in db.scalars(select(Event))}
-        assert events["balance_diff"].data["balance_change_pct"] == 100
-        assert events["daily_truncated"].push
-    assert len(fake.calls) == 2
-    assert fake.calls[0][2] == {"interval": "7d", "orderBy": "balance_usd_pct_change", "orderDir": "desc",
-                                "balanceMin": "200", "pricingIds": "abc", "limit": "50", "offset": "0"}
-
-
 @pytest.mark.parametrize("value", [100000, 100000.0, 100000.5, -1, True])
 def test_job_balance_min_validation(settings, value):
     fake = FakeUpstream()
@@ -471,32 +438,11 @@ def test_job_balance_min_validation(settings, value):
     with TestClient(app, headers={"Authorization": "Bearer test-token"}) as client:
         with app.state.store.begin() as db:
             db.add(Account(id="a", proxy_ref="p"))
+        client.delete(f"/jobs/{client.get('/jobs').json()[0]['id']}")
         valid = type(value) is not bool and value >= 0 and value == int(value)
-        response = client.post("/jobs", json={"kind": "daily", "account_id": "a", "interval_seconds": 60,
+        response = client.post("/jobs", json={"kind": "snapshots", "account_id": None, "interval_seconds": 60,
                                                "options": {"balance_min": value}})
         assert response.status_code == (201 if valid else 422)
-
-
-@pytest.mark.parametrize("value", [100000, 100000.0, 100000.5])
-def test_stored_daily_balance_min_through_scheduler(core, settings, value):
-    store, fake, clock, gate, collectors = core
-    with store.begin() as db:
-        job = Job(account_id="a", kind="daily", interval_seconds=60, enabled=True, options={"balance_min": value})
-        db.add(job)
-        db.flush()
-        job_id = job.id
-    if value != 100000.5:
-        fake.responses.append([])
-    with store() as db:
-        job = db.get(Job, job_id)
-    asyncio.run(Scheduler(store, settings, {"daily": collectors.daily}, clock, gate).run_job(job))
-    with store() as db:
-        account, job = db.get(Account, "a"), db.get(Job, job_id)
-        assert account.status == "active" and account.failures == 0
-        if value == 100000.5:
-            assert not fake.calls and job.last_error == "ValueError on unknown"
-        else:
-            assert fake.calls[0][2]["balanceMin"] == "100000" and job.last_error is None
 
 
 def test_transfer_rules_cooldown_merge_and_filters(core):
@@ -640,13 +586,6 @@ def test_api_crud_filters_and_socket(settings):
         assert client.get("/events", params={"read": "false", "coin_id": "ABC"}).json()[0]["id"] == event["id"]
         assert client.put(f"/events/{event['id']}/read", json={"read": True}).json()["read_at"]
         assert client.get("/events", params={"read": "false"}).json() == []
-        fake.responses.append([balance("e")])
-        asyncio.run(app.state.collectors.daily(SimpleNamespace(account_id="a", options={"balance_min": 100},
-                                                                interval_seconds=3600)))
-        curve = client.get("/balances", params=[("coin_id", "ABC"), ("entity_id", "e"), ("entity_id", "missing")]).json()
-        assert not curve["days"][0]["truncated"]
-        assert curve["series"]["e"][0]["balance_unit"] == 1
-        assert curve["series"]["missing"] == []
         with app.state.store() as db:
             assert db.scalar(select(PushLog.event_id)) == event["id"]
 

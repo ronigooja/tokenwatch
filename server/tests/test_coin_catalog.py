@@ -13,7 +13,7 @@ from tokenwatch.browser.client import _decode
 from tokenwatch.browser.transport import Response
 from tokenwatch.coins import ALPHA_URL, ASSET_URL, FUTURES_URL, NETWORK_URL, SPOT_URL, TICKER_URL, CoinCatalog
 from tokenwatch.db import (Account, CatalogCache, CatalogExclusion, CatalogSettings, ChainObservation, Coin, CoinMapping,
-                           DailyCollection, Event, FuturesMapping, Job, PushLog, Snapshot, Transfer, TransferCoin,
+                           Event, FuturesMapping, Job, PushLog, Snapshot, Transfer, TransferCoin,
                            now, open_store)
 from tokenwatch.scheduler import Scheduler
 from tokenwatch.upstream import BadResponse
@@ -496,7 +496,7 @@ def test_catalog_pass_rechecks_job_and_resumes(core, settings, change):
             elif change != "unchanged":
                 updates = {"disable": {"enabled": False}, "account": {"account_id": "b"},
                            "interval": {"interval_seconds": 60},
-                           "kind": {"kind": "daily", "options": {"balance_min": 1}}}
+                           "kind": {"kind": "transfers", "coin_id": "ABC", "options": {}}}
                 response = await client.put(f"/jobs/{job_id}", json={**body, **updates[change]})
                 assert response.status_code == 200, response.text
             release.set()
@@ -809,38 +809,13 @@ def test_distributed_unknown_auth_failure_pauses_and_fails_over(core):
     assert gate.status_cache["a"][1] == "logged_out"
 
 
-def test_daily_matches_lazily_and_collects_every_supported_coin(core, settings):
-    store, fake, _, gate, collectors = core
-    configure_matching(settings)
-    collectors.catalog = CoinCatalog(store, gate, transport=httpx.MockTransport(lambda request: httpx.Response(200, json={})))
-    with store.begin() as db:
-        pending(db, "alpha:1:Addr", "1", "Addr")
-        db.add(Coin(id="unsupported", symbol="NO", status="unsupported", pricing_id="no"))
-    fake.responses.extend([[balance("a")], search(token("token", "ethereum", "Addr")),
-                           {"ethereum": "opaque"}, [balance(str(i)) for i in range(50)]])
-
-    async def run():
-        job = SimpleNamespace(account_id="a", options={"balance_min": 200}, interval_seconds=3600)
-        for _ in range(4):
-            await collectors.daily(job)
-
-    asyncio.run(run())
-    with store() as db:
-        assert {row.coin_id: row.truncated for row in db.scalars(select(DailyCollection))} == {
-            "ABC": False, "alpha:1:Addr": True,
-        }
-    for _, path, params in fake.calls:
-        if path.endswith("entity_balance_changes"):
-            assert (params["limit"], params["offset"], params["balanceMin"]) == ("50", "0", "200")
-
-
 def test_api_accountless_catalog_rules_and_native_override(settings):
     app = create_app(settings, run_scheduler=False)
     with TestClient(app, headers={"Authorization": "Bearer test-token"}) as client:
         assert client.get("/coin-catalog").json()["status"] == "unknown"
         with app.state.store.begin() as db:
             db.add(Coin(id="native:BTC", symbol="BTC", sources=["spot"], status="needs_manual_mapping"))
-        job = {"kind": "daily", "interval_seconds": 60, "options": {"balance_min": 100}, "account_id": None}
+        job = {"kind": "coin_catalog", "interval_seconds": 60, "account_id": None}
         created = client.post("/jobs", json=job).json()
         assert created["account_id"] is None
         assert client.put(f"/jobs/{created['id']}", json=job).status_code == 200
@@ -912,8 +887,7 @@ def test_schema_reset_preserves_history_and_jobs(settings):
         db.flush()
         db.add_all([TransferCoin(transfer_id="tx", coin_id="OLD"), PushLog(event_id=1),
                      Job(id=2, kind="transfers", account_id="a", coin_id="OLD", enabled=True, interval_seconds=60),
-                     Job(id=3, kind="daily", account_id="a", enabled=True, interval_seconds=60),
-                    DailyCollection(day=now().date(), coin_id="OLD", truncated=False)])
+                     Job(id=3, kind="daily", account_id="a", enabled=True, interval_seconds=60)])
     with store.begin() as db:
         db.execute(text("ALTER TABLE accounts DROP COLUMN last_used_at"))
         db.execute(text("PRAGMA user_version=1"))
@@ -921,12 +895,11 @@ def test_schema_reset_preserves_history_and_jobs(settings):
     migrated = open_store(settings.database)
     with migrated() as db:
         assert db.get(Coin, "OLD") is None
-        assert db.query(DailyCollection).count() == 0
         assert db.get(TransferCoin, ("tx", "OLD")) and db.get(Transfer, "tx")
         assert db.get(Event, 1).coin_id == "OLD" and db.get(PushLog, 1).event_id == 1
         assert db.get(Snapshot, 1) is None and db.get(Account, "a")
         assert not db.get(Job, 2).enabled and db.get(Job, 2).wait_reason == "coin_reassignment_required"
-        assert db.get(Job, 3).enabled
+        assert db.get(Job, 3) is None
         assert db.execute(text("PRAGMA foreign_key_check")).all() == []
         assert db.scalar(text("PRAGMA foreign_keys")) == 1
     migrated.kw["bind"].dispose()
@@ -1030,7 +1003,7 @@ def test_migrate_v4_preserves_coin(tmp_path):
     store = open_store(path)
     with store() as db:
         assert db.get(Coin, "old").searched_deployments == []
-        assert db.scalar(text("PRAGMA user_version")) == 11
+        assert db.scalar(text("PRAGMA user_version")) == 12
     store.kw["bind"].dispose()
 
 
@@ -1053,7 +1026,7 @@ def test_migrate_v6_preserves_data(tmp_path):
         coin = db.get(Coin, "old")
         assert (coin.symbol, coin.status, coin.pricing_id, coin.price_check_status) == ("OLD", "supported", "old", None)
         assert db.get(CatalogSettings, "matching").failure_limit == 3
-        assert db.scalar(text("PRAGMA user_version")) == 11
+        assert db.scalar(text("PRAGMA user_version")) == 12
     store.kw["bind"].dispose()
 
 
@@ -1080,7 +1053,7 @@ def test_migrate_v7_clears_results_and_drops_evidence(tmp_path):
         assert (old.symbol, old.status, old.pricing_id, old.price_check_status) == ("OLD", "supported", "old", None)
         assert manual.price_check_status == "manual"
         assert manual.price_check_ratio is None and manual.price_checked_at is None
-        assert db.scalar(text("PRAGMA user_version")) == 11
+        assert db.scalar(text("PRAGMA user_version")) == 12
         columns = {row[1] for row in db.execute(text("PRAGMA table_info(coins)"))}
         assert not columns.intersection({"arkham_price", "arkham_price_at", "arkham_chains", "chain_check_status"})
     store.kw["bind"].dispose()

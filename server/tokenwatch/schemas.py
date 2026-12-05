@@ -194,7 +194,7 @@ class JobOptions(Schema):
 
 
 class JobInput(Schema):
-    kind: Literal["transfers", "daily", "coin_catalog", "snapshots"]
+    kind: Literal["transfers", "coin_catalog", "snapshots"]
     account_id: Ref | None = None
     coin_id: CoinRef | None = None
     options: JobOptions = Field(default_factory=JobOptions)
@@ -205,8 +205,8 @@ class JobInput(Schema):
     def validate_parameters(self):
         if (self.kind == "transfers") != (self.coin_id is not None):
             raise ValueError("only transfer jobs require a coin")
-        if (self.kind in ("daily", "snapshots")) != (self.options.balance_min is not None):
-            raise ValueError("daily and snapshots jobs require balance_min")
+        if (self.kind == "snapshots") != (self.options.balance_min is not None):
+            raise ValueError("only snapshots jobs require balance_min")
         if self.kind == "snapshots" and self.account_id is not None:
             raise ValueError("snapshot jobs use any eligible account")
         return self
@@ -312,9 +312,7 @@ class BalancePoint(Schema):
     day: date
     entity_id: str
     entity_name: str | None
-    entity_type: str | None
-    balance_unit: float
-    balance_usd: float
+    balance_unit: float | None
 
 
 class BalanceDay(Schema):
@@ -350,16 +348,8 @@ class SnapshotRowOut(Schema):
     balance_usd: float | None
     prev_balance_unit: float | None
     prev_balance_usd: float | None
+    token_balances: list | dict | None
 
 
 class SnapshotDetail(SnapshotOut):
     rows: list[SnapshotRowOut]
-
-
-class EntityBalanceOut(Schema):
-    entity_id: str
-    entity_name: str | None
-    entity_type: str | None
-    balance_unit: float
-    balance_usd: float
-    day: date
