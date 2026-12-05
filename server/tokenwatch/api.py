@@ -676,7 +676,7 @@ def create_app(settings=None, upstream=None, *, catalog_transport=None, run_sche
     @app.get("/snapshots", response_model=list[s.SnapshotOut], dependencies=auth)
     def list_snapshots(coin_id: str, db: DB, limit: Page = 100, offset: Offset = 0):
         query = select(Snapshot).where(Snapshot.automatic_pricing_id == coin_id)
-        return db.scalars(query.order_by(Snapshot.id.desc()).offset(offset).limit(limit)).all()
+        return db.scalars(query.order_by(Snapshot.created_at.desc(), Snapshot.id.desc()).offset(offset).limit(limit)).all()
 
     @app.get("/snapshots/{snapshot_id}", response_model=s.SnapshotDetail, dependencies=auth)
     def get_snapshot(snapshot_id: int, db: DB):

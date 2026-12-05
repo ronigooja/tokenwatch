@@ -285,6 +285,31 @@ def test_snapshot_api_filters_and_jobs(settings):
         assert client.post("/jobs", json=update).status_code == 409
 
 
+def test_snapshot_list_orders_by_creation_time_and_pages(settings):
+    app = create_app(settings, run_scheduler=False)
+    with TestClient(app, headers={"Authorization": "Bearer test-token"}) as client:
+        with app.state.store.begin() as db:
+            db.add_all([
+                Snapshot(id=1, created_at=datetime(2026, 12, 5, 10), interval="7d",
+                         automatic_pricing_id="coin", truncated=False),
+                Snapshot(id=2, created_at=datetime(2026, 11, 28, 22, 22), interval="7d",
+                         automatic_pricing_id="coin", truncated=False),
+                Snapshot(id=3, created_at=datetime(2026, 11, 28), interval="7d",
+                         automatic_pricing_id="coin", truncated=False),
+                Snapshot(id=4, created_at=datetime(2026, 11, 28, 22, 22), interval="7d",
+                         automatic_pricing_id="coin", truncated=False),
+            ])
+        def ids(**params):
+            response = client.get("/snapshots", params={"coin_id": "coin", **params})
+            assert response.status_code == 200
+            return [row["id"] for row in response.json()]
+
+        assert ids() == [1, 4, 2, 3]
+        assert ids(limit=1) == [1]
+        assert ids(limit=2, offset=0) + ids(limit=2, offset=2) == [1, 4, 2, 3]
+        assert ids(limit=2, offset=4) == []
+
+
 def test_v8_migration_removes_manual_snapshots_and_seeds_once(settings):
     store = open_store(settings.database)
     with store.begin() as db:
