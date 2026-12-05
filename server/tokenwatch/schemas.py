@@ -205,8 +205,8 @@ class JobInput(Schema):
     def validate_parameters(self):
         if (self.kind == "transfers") != (self.coin_id is not None):
             raise ValueError("only transfer jobs require a coin")
-        if (self.kind == "daily") != (self.options.balance_min is not None):
-            raise ValueError("only daily jobs require balance_min")
+        if (self.kind in ("daily", "snapshots")) != (self.options.balance_min is not None):
+            raise ValueError("daily and snapshots jobs require balance_min")
         if self.kind == "snapshots" and self.account_id is not None:
             raise ValueError("snapshot jobs use any eligible account")
         return self

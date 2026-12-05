@@ -386,20 +386,16 @@ public struct JobInput: Codable, Sendable {
         // The snapshots job requires an explicit null coin_id; other kinds omit it when unset.
         if kind == .snapshots { try container.encodeNil(forKey: .coinId) }
         else { try container.encodeIfPresent(coinId, forKey: .coinId) }
-        // The snapshots job requires an empty options object, not `{"balance_min": null}`.
-        if kind == .snapshots { try container.encode(EmptyOptions(), forKey: .options) }
-        else { try container.encode(options, forKey: .options) }
+        try container.encode(options, forKey: .options)
         try container.encode(intervalSeconds, forKey: .intervalSeconds)
         try container.encode(enabled, forKey: .enabled)
     }
 }
 
-private struct EmptyOptions: Encodable {}
-
 extension JobInput {
-    /// The singleton snapshots job. Backend requires null account and coin, empty options, and the whole cycle in seconds.
-    public static func snapshotCycle(seconds: Double, enabled: Bool) -> JobInput {
-        JobInput(kind: .snapshots, accountId: nil, coinId: nil, options: JobOptions(balanceMin: nil),
+    /// The singleton snapshots job. Backend requires null account and coin, a minimum balance, and the whole cycle in seconds.
+    public static func snapshotCycle(seconds: Double, minimum: Double, enabled: Bool) -> JobInput {
+        JobInput(kind: .snapshots, accountId: nil, coinId: nil, options: JobOptions(balanceMin: minimum),
                  intervalSeconds: seconds, enabled: enabled)
     }
 }

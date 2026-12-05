@@ -501,11 +501,11 @@ final class APIClientTests: XCTestCase {
         let encoder = JSONEncoder()
         encoder.keyEncodingStrategy = .convertToSnakeCase
         let object = try XCTUnwrap(JSONSerialization.jsonObject(
-            with: encoder.encode(JobInput.snapshotCycle(seconds: 3600, enabled: true))) as? [String: Any])
+            with: encoder.encode(JobInput.snapshotCycle(seconds: 3600, minimum: 100000, enabled: true))) as? [String: Any])
         XCTAssertEqual(object["kind"] as? String, "snapshots")
         XCTAssertTrue(object["account_id"] is NSNull)
         XCTAssertTrue(object["coin_id"] is NSNull)
-        XCTAssertEqual((object["options"] as? [String: Any])?.isEmpty, true)
+        XCTAssertEqual((object["options"] as? [String: Any])?["balance_min"] as? Double, 100000)
         XCTAssertEqual(object["interval_seconds"] as? Double, 3600)
         XCTAssertEqual(object["enabled"] as? Bool, true)
     }

@@ -225,6 +225,9 @@ class Collectors:
                 })
 
     async def snapshots(self, job):
+        if job.options.get("balance_min") is None:
+            raise ValueError("snapshots job requires balance_min")
+        balance_min = job.options["balance_min"]
         stamp = self.clock()
         coins = snapshot_coins()
         with self.store.begin() as db:
@@ -270,7 +273,7 @@ class Collectors:
 
         interval = "7d"
         try:
-            rows = await self.gate.get(None, BALANCE_PATH, balance_params(interval, None, [pricing_id]), parse_balances,
+            rows = await self.gate.get(None, BALANCE_PATH, balance_params(interval, balance_min, [pricing_id]), parse_balances,
                                        single=True, reserve=reserve)
         finally:
             if reserved_symbol is not None:
@@ -284,7 +287,7 @@ class Collectors:
         with self.store.begin() as db:
             captured_at = datetime.fromtimestamp(self.clock(), timezone.utc).replace(tzinfo=None)
             snapshot = Snapshot(interval=interval, pricing_ids=[pricing_id], automatic_pricing_id=pricing_id,
-                                created_at=captured_at, truncated=len(rows) == BALANCE_LIMIT)
+                                created_at=captured_at, balance_min=balance_min, truncated=len(rows) == BALANCE_LIMIT)
             db.add(snapshot)
             db.flush()
             db.add_all(SnapshotRow(snapshot_id=snapshot.id, **row) for row in rows)

@@ -57,7 +57,7 @@ Daily balances and subscriptions use the current coin ID. Transfer history and e
 
 ## Entity balance snapshots
 
-The singleton `snapshots` job uses any eligible account. It issues one [balance request](arkham-upstream.md#endpoints) per slot, without trying a second account on failure. Eligible targets are supported, nonexcluded, mapped catalog coins, grouped by their exact Arkham pricing ID without chain filters. Selection tries never-attempted IDs first, then the least recently attempted, with ties broken by exact ID. A dispatched failure advances the rotation but does not store a snapshot. In-flight results keep the pricing ID requested, even if catalog eligibility or mappings change before completion.
+The singleton `snapshots` job uses any eligible account and stores its non-negative integer `balance_min` floor in job options. It issues one [balance request](arkham-upstream.md#endpoints) per slot, without trying a second account on failure. Eligible targets are supported, nonexcluded, mapped catalog coins, grouped by their exact Arkham pricing ID without chain filters. Selection tries never-attempted IDs first, then the least recently attempted, with ties broken by exact ID. A dispatched failure advances the rotation but does not store a snapshot. In-flight results keep the pricing ID requested, even if catalog eligibility or mappings change before completion.
 
 The database reserves a slot with account spacing before dispatch, using `interval_seconds / distinct eligible IDs` as the spacing. After the attempt settles, the next slot is at least that spacing after completion. An account wait does not consume a slot, and missed slots are not replayed. The reservation survives a service restart separately from the Jobs API's scheduling fields; recovery waits a full slot if a prior attempt did not settle. See [deployment](deployment.md#snapshot-job) for configuration.
 
@@ -92,7 +92,7 @@ Account responses expose the last cached [session status](#session-status) and i
 - Each account is bound to one proxy; there is no direct-connection fallback. Why: avoid exposing the server IP and mixing identities.
 - Event rules, thresholds, and exclusions are data, not code. Why: they change without deployments.
 - Transfer polling targets half the visible window per fetch, subject to configured polling and account rate limits. The first rate estimate is the returned count divided by its timestamp span; fewer than two rows or zero span uses the maximum interval. Once a nonempty baseline exists, a nonempty fetch that reaches no known transfer ID marks a gap and raises an alert. Why: the upstream exposes only the newest transfers.
-- A balance fetch that returns the full page size is flagged as possibly truncated, never auto-paginated.
+- A balance fetch that returns the full page size of 50 is flagged as possibly truncated: more entities may exist above the floor. It is never auto-paginated.
 - Daily entity balances are kept indefinitely; snapshots and transfer history have configurable retention.
 # Blocked diagnostics
 

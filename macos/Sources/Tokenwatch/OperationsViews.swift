@@ -249,7 +249,7 @@ private struct JobForm: View {
     @State private var enabled = false
     @State private var action = ActionState()
 
-    /// The automatic snapshots job is a singleton. It can be edited (cycle and enabled) but never created or converted here.
+    /// The automatic snapshots job is a singleton. It can be edited (cycle, minimum, and enabled) but never created or converted here.
     private var isSnapshotJob: Bool { job?.kind == .snapshots }
 
     var body: some View {
@@ -257,6 +257,7 @@ private struct JobForm: View {
             if isSnapshotJob {
                 LabeledContent("Job type", value: JobKind.snapshots.rawValue)
                 LabeledContent("Account", value: "Any account")
+                TextField("Minimum USD", text: $minimum)
                 Text("Snapshots are collected automatically. Set how long each cycle lasts.")
                     .font(.caption).foregroundStyle(.secondary)
             } else {
@@ -300,7 +301,10 @@ private struct JobForm: View {
             guard let cycle = try frequency.nonnegative("Cycle"), cycle > 0 else {
                 throw InputError("Enter a cycle greater than zero.")
             }
-            onSave(try await client.saveJob(.snapshotCycle(seconds: cycle, enabled: enabled), id: job?.id))
+            guard let balanceMin = try minimum.nonnegative("Minimum USD") else {
+                throw InputError("Enter the snapshots job's minimum USD.")
+            }
+            onSave(try await client.saveJob(.snapshotCycle(seconds: cycle, minimum: balanceMin, enabled: enabled), id: job?.id))
             return
         }
         guard let interval = try frequency.nonnegative("Frequency"), interval > 0 else {

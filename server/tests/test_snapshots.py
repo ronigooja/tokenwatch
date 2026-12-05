@@ -34,6 +34,7 @@ def test_automatic_snapshot_rotation_waits_failure_and_restart(core, settings):
         for account in db.scalars(select(Account)):
             account.status = "paused"
         job = db.scalar(select(Job).where(Job.kind == "snapshots"))
+        job.options = {"balance_min": 234567}
         job_id = job.id
 
     async def tick(scheduler):
@@ -80,6 +81,7 @@ def test_automatic_snapshot_rotation_waits_failure_and_restart(core, settings):
         with store() as db:
             snapshot = db.scalar(select(Snapshot))
             assert snapshot.truncated and snapshot.automatic_pricing_id == "abc"
+            assert snapshot.balance_min == 234567
             assert len(db.scalars(select(SnapshotRow)).all()) == 50
         with store.begin() as db:
             # Job reconfiguration or an interrupted scheduler can leave this due after restart.
@@ -104,7 +106,7 @@ def test_automatic_snapshot_rotation_waits_failure_and_restart(core, settings):
         assert [params["pricingIds"] for _, _, params in fake.calls] == ["AbC", "abc", "native", "AbC"]
         assert all(path == BALANCE_PATH and params == {
             "interval": "7d", "orderBy": "balance_usd_pct_change", "orderDir": "desc", "limit": "50",
-            "offset": "0", "pricingIds": params["pricingIds"],
+            "offset": "0", "pricingIds": params["pricingIds"], "balanceMin": "234567",
         } for _, path, params in fake.calls)
 
     asyncio.run(run())
@@ -275,8 +277,8 @@ def test_snapshot_api_filters_and_jobs(settings):
         job, = client.get("/jobs").json()
         assert job["kind"] == "snapshots" and job["enabled"]
         url = f"/jobs/{job['id']}"
-        update = {"kind": "snapshots", "interval_seconds": 600, "enabled": True, "options": {}}
-        assert client.put(url, json={**update, "options": {"balance_min": 10}}).status_code == 422
+        update = {"kind": "snapshots", "interval_seconds": 600, "enabled": True, "options": {"balance_min": 10}}
+        assert client.put(url, json={**update, "options": {}}).status_code == 422
         assert client.put(url, json={**update, "account_id": "a"}).status_code == 422
         assert client.put(url, json={**update, "coin_id": "one"}).status_code == 422
         assert client.put(url, json=update).json()["interval_seconds"] == 600
@@ -299,7 +301,7 @@ def test_v8_migration_removes_manual_snapshots_and_seeds_once(settings):
     store.kw["bind"].dispose()
     migrated = open_store(settings.database)
     with migrated.begin() as db:
-        assert db.scalar(text("PRAGMA user_version")) == 10
+        assert db.scalar(text("PRAGMA user_version")) == 11
         assert db.get(Snapshot, 7) is None
         assert db.get(SnapshotRow, (7, "entity")) is None
         job = db.scalar(select(Job).where(Job.kind == "snapshots"))
@@ -345,7 +347,7 @@ def test_v9_migration_removes_only_manual_snapshots_and_their_rows(settings):
     for _ in range(2):
         migrated = open_store(settings.database)
         with migrated() as db:
-            assert db.scalar(text("PRAGMA user_version")) == 10
+            assert db.scalar(text("PRAGMA user_version")) == 11
             assert db.scalar(text("PRAGMA foreign_keys")) == 1
             assert db.execute(text("PRAGMA foreign_key_check")).all() == []
             first, second = db.scalars(select(Snapshot).order_by(Snapshot.id)).all()
@@ -365,3 +367,43 @@ def test_v9_migration_removes_only_manual_snapshots_and_their_rows(settings):
             job = db.scalars(select(Job).where(Job.kind == "snapshots")).one()
             assert (job.enabled, job.interval_seconds, job.next_run, job.wait_reason) == (False, 600, 1250, "test_wait")
         migrated.kw["bind"].dispose()
+
+
+def test_missing_snapshot_floor_fails_without_request(core, settings):
+    store, fake, clock, gate, collectors = core
+    with store.begin() as db:
+        job = db.scalar(select(Job).where(Job.kind == "snapshots"))
+        job.options = {}
+        job_id = job.id
+    with store() as db:
+        job = db.get(Job, job_id)
+        with pytest.raises(ValueError, match="snapshots job requires balance_min"):
+            asyncio.run(collectors.snapshots(job))
+    assert not fake.calls
+
+
+def test_v10_snapshot_floor_migration_preserves_history(settings):
+    store = open_store(settings.database)
+    with store.begin() as db:
+        job = db.scalar(select(Job).where(Job.kind == "snapshots"))
+        assert job.options == {"balance_min": 100000}
+        job.options = {}
+        db.add(Snapshot(id=88, interval="7d", pricing_ids=["abc"], automatic_pricing_id="abc", truncated=False))
+        db.flush()
+        db.add(SnapshotRow(snapshot_id=88, entity_id="entity"))
+        db.add(SnapshotCapture(pricing_id="abc", last_attempt_at=123))
+        db.execute(text("PRAGMA user_version=10"))
+    store.kw["bind"].dispose()
+    migrated = open_store(settings.database)
+    with migrated.begin() as db:
+        job = db.scalar(select(Job).where(Job.kind == "snapshots"))
+        assert job.options == {"balance_min": 100000}
+        assert db.get(Snapshot, 88).balance_min is None
+        assert db.get(SnapshotRow, (88, "entity")) is not None
+        assert db.get(SnapshotCapture, "abc").last_attempt_at == 123
+        job.options = {"balance_min": 42}
+    migrated.kw["bind"].dispose()
+    reopened = open_store(settings.database)
+    with reopened() as db:
+        assert db.scalar(select(Job).where(Job.kind == "snapshots")).options == {"balance_min": 42}
+    reopened.kw["bind"].dispose()
