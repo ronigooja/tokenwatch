@@ -234,6 +234,12 @@ public struct SnapshotCoin: Codable, Sendable, Hashable, Identifiable {
     public let symbol: String
     public let lastCapturedAt: Date?
     public let snapshotCount: Int
+    public var change1DUnits: Double? = nil
+    public var change1DPercent: Double? = nil
+    public var change3DUnits: Double? = nil
+    public var change3DPercent: Double? = nil
+    public var change7DUnits: Double? = nil
+    public var change7DPercent: Double? = nil
 }
 
 /// `pricingIds` are decoded for interpretation only; pricing IDs are never displayed.

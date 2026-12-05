@@ -218,6 +218,29 @@ def test_restart_after_unsettled_reservation_waits_a_fresh_slot(core, settings):
     asyncio.run(run())
 
 
+def test_snapshot_coin_changes_match_daily_entities(settings):
+    app = create_app(settings, run_scheduler=False)
+    with TestClient(app, headers={"Authorization": "Bearer test-token"}) as client:
+        with app.state.store.begin() as db:
+            db.add(Coin(id="x", symbol="X", pricing_id="x", status="supported"))
+            for sid, day, hour in [(1, 10, 1), (2, 10, 2), (3, 9, 1), (4, 7, 1), (5, 3, 1)]:
+                db.add(Snapshot(id=sid, created_at=datetime(2026, 1, day, hour), interval="7d",
+                                automatic_pricing_id="x", truncated=False))
+            db.flush()
+            db.add_all([SnapshotRow(snapshot_id=sid, entity_id=entity, balance_unit=value)
+                        for sid, entity, value in [(1, "a", 999), (2, "a", 30), (2, "b", 100),
+                                                   (3, "a", 10), (3, "c", 1000), (4, "a", 0),
+                                                   (5, "other", 10)]])
+        coin = client.get("/snapshot-coins").json()[0]
+        assert coin["change_1d_units"] == 20 and coin["change_1d_percent"] == 200
+        assert coin["change_3d_units"] == 30 and coin["change_3d_percent"] is None
+        assert coin["change_7d_units"] is None and coin["change_7d_percent"] is None
+        with app.state.store.begin() as db:
+            db.delete(db.get(Snapshot, 3))
+        coin = client.get("/snapshot-coins").json()[0]
+        assert coin["change_1d_units"] is None and coin["change_1d_percent"] is None
+
+
 def test_snapshot_api_filters_and_jobs(settings):
     app = create_app(settings, run_scheduler=False)
     headers = {"Authorization": "Bearer test-token"}
@@ -246,11 +269,12 @@ def test_snapshot_api_filters_and_jobs(settings):
                 SnapshotRow(snapshot_id=2, entity_id="z"),
                 SnapshotRow(snapshot_id=2, entity_id="a", balance_unit=7, prev_balance_unit=3, token_balances=[]),
             ])
+        changes = {f"change_{days}d_{kind}": None for days in (1, 3, 7) for kind in ("units", "percent")}
         assert client.get("/snapshot-coins").json() == [
-            {"id": exact_id, "symbol": "AAA", "last_captured_at": "2026-01-01T00:00:00Z", "snapshot_count": 2},
-            {"id": exact_id.lower(), "symbol": "BBB", "last_captured_at": None, "snapshot_count": 0},
-            {"id": "expired", "symbol": "DDD", "last_captured_at": "2026-01-01T00:00:00Z", "snapshot_count": 0},
-            {"id": "lost", "symbol": "OLD", "last_captured_at": "2026-01-01T00:00:00Z", "snapshot_count": 1},
+            {"id": exact_id, "symbol": "AAA", "last_captured_at": "2026-01-01T00:00:00Z", "snapshot_count": 2, **changes},
+            {"id": exact_id.lower(), "symbol": "BBB", "last_captured_at": None, "snapshot_count": 0, **changes},
+            {"id": "expired", "symbol": "DDD", "last_captured_at": "2026-01-01T00:00:00Z", "snapshot_count": 0, **changes},
+            {"id": "lost", "symbol": "OLD", "last_captured_at": "2026-01-01T00:00:00Z", "snapshot_count": 1, **changes},
         ]
         for params, ids in (({"coin_id": exact_id}, [4, 2]),
                             ({"coin_id": exact_id, "limit": 1, "offset": 1}, [2]),

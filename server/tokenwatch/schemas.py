@@ -331,6 +331,12 @@ class SnapshotCoinOut(Schema):
     symbol: str
     last_captured_at: UTCDateTime | None
     snapshot_count: int
+    change_1d_units: float | None
+    change_1d_percent: float | None
+    change_3d_units: float | None
+    change_3d_percent: float | None
+    change_7d_units: float | None
+    change_7d_percent: float | None
 
 
 class SnapshotOut(Schema):

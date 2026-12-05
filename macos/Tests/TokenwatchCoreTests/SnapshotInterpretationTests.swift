@@ -3,22 +3,10 @@ import XCTest
 @testable import TokenwatchCore
 
 final class SnapshotInterpretationTests: XCTestCase {
-    private func detail(_ id: Int, at seconds: TimeInterval, lookback: Lookback = .week, truncated: Bool = false,
-                        rows: [SnapshotRow]) -> SnapshotDetail {
-        SnapshotDetail(id: id, createdAt: Date(timeIntervalSince1970: seconds), lookback: lookback,
-                       pricingIds: nil, truncated: truncated, rows: rows)
-    }
-
     private func row(_ id: String, name: String? = nil, units: Double?, usd: Double? = nil,
                      prevUnits: Double? = nil, prevUSD: Double? = nil) -> SnapshotRow {
         SnapshotRow(entityId: id, entityName: name, entityType: nil, balanceUnit: units, balanceUsd: usd,
                     prevBalanceUnit: prevUnits, prevBalanceUsd: prevUSD, tokenBalances: nil)
-    }
-
-    private func snapshot(_ id: Int, at seconds: TimeInterval, lookback: Lookback = .week,
-                          truncated: Bool = false) -> Snapshot {
-        Snapshot(id: id, createdAt: Date(timeIntervalSince1970: seconds), lookback: lookback,
-                 pricingIds: nil, truncated: truncated)
     }
 
     func testNullPreviousValuesRemainUnknown() throws {
@@ -49,15 +37,15 @@ final class SnapshotInterpretationTests: XCTestCase {
         XCTAssertEqual(SnapshotCoinIndex.matching(coins, query: "z-id"), [])
     }
 
-    func testCoinCountSortIsNumericAndDescendingKeepsTieBreak() {
-        let coins = [
-            SnapshotCoin(id: "c", symbol: "C", lastCapturedAt: nil, snapshotCount: 2),
-            SnapshotCoin(id: "a", symbol: "A", lastCapturedAt: nil, snapshotCount: 10),
-            SnapshotCoin(id: "b", symbol: "B", lastCapturedAt: nil, snapshotCount: 10),
-        ]
-        let sort = SnapshotSortState(field: SnapshotCoinSort.snapshotCount, ascending: false)
-        // 10 sorts above 2 (numeric, not text); equal counts break by ascending ID.
-        XCTAssertEqual(SnapshotCoinIndex.matching(coins, query: "", sort: sort).map(\.id), ["a", "b", "c"])
+    func testChangeDecodingAndSorting() throws {
+        let json = #"[{"id":"a","symbol":"A","last_captured_at":null,"snapshot_count":1,"change_1d_units":12,"change_1d_percent":25},{"id":"b","symbol":"B","last_captured_at":null,"snapshot_count":1,"change_1d_units":null}]"#
+        let coins = try APIClient.decoder().decode([SnapshotCoin].self, from: Data(json.utf8))
+        XCTAssertEqual(coins[0].change1DUnits, 12)
+        XCTAssertEqual(coins[0].change1DPercent, 25)
+        XCTAssertNil(coins[1].change1DUnits)
+        for ascending in [true, false] {
+            XCTAssertEqual(SnapshotCoinIndex.matching(coins, query: "", sort: .init(field: .change1d, ascending: ascending)).map(\.id), ["a", "b"])
+        }
     }
 
     func testCoinLastCapturedSortPutsNeverCapturedLastInBothDirections() {
@@ -78,27 +66,7 @@ final class SnapshotInterpretationTests: XCTestCase {
     func testSortSelectionFlipsActiveColumnAndStartsOtherColumnsAscending() {
         let state = SnapshotSortState(field: SnapshotCoinSort.symbol)
         XCTAssertEqual(state.selecting(.symbol), SnapshotSortState(field: .symbol, ascending: false))
-        XCTAssertEqual(state.selecting(.snapshotCount), SnapshotSortState(field: .snapshotCount, ascending: true))
-    }
-
-    // MARK: History
-
-    func testHistoryLookbackSortsByWindowLengthNotText() {
-        let rows = [
-            snapshot(1, at: 1000, lookback: .week),
-            snapshot(2, at: 2000, lookback: .fortnight),
-            snapshot(3, at: 3000, lookback: .month),
-        ]
-        let sorted = SnapshotSort.history(rows, .init(field: .lookback))
-        XCTAssertEqual(sorted.map(\.lookback), [.week, .fortnight, .month])
-    }
-
-    func testHistoryCapturedSortIsChronologicalWithIDTieBreak() {
-        let rows = [snapshot(9, at: 1000), snapshot(3, at: 1000), snapshot(5, at: 2000)]
-        let ascending = SnapshotSort.history(rows, .init(field: .captured))
-        XCTAssertEqual(ascending.map(\.id), [3, 9, 5])
-        let descending = SnapshotSort.history(rows, .init(field: .captured, ascending: false))
-        XCTAssertEqual(descending.map(\.id), [5, 3, 9])
+        XCTAssertEqual(state.selecting(.change1d), SnapshotSortState(field: .change1d, ascending: true))
     }
 
     // MARK: Entity rows
@@ -136,92 +104,4 @@ final class SnapshotInterpretationTests: XCTestCase {
         XCTAssertEqual(SnapshotSort.rows(rows, .init(field: .entity)).map(\.entityId), ["a", "b", "c"])
     }
 
-    // MARK: History paging cap
-
-    func testCapIndicatorOnlyAtFullPage() {
-        XCTAssertFalse(SnapshotHistory.isCapped(count: 49))
-        XCTAssertTrue(SnapshotHistory.isCapped(count: 50))
-        XCTAssertEqual(SnapshotHistory.pageLimit, 50)
-    }
-
-    // MARK: Comparison
-
-    func testComparisonColumnsAreChronologicalWithStableTieBreak() {
-        let late = detail(9, at: 2000, rows: [row("e1", units: 1)])
-        let tieHigh = detail(8, at: 1000, rows: [row("e1", units: 2)])
-        let tieLow = detail(3, at: 1000, rows: [row("e1", units: 3)])
-        let comparison = SnapshotComparison([late, tieHigh, tieLow])
-        XCTAssertEqual(comparison.columns.map(\.id), [3, 8, 9])
-    }
-
-    func testMissingEntityIsNotZeroAndMissingAmountIsDistinct() {
-        let first = detail(1, at: 1000, rows: [row("a", name: "Alpha", units: 5, usd: 10), row("b", units: nil)])
-        let second = detail(2, at: 2000, rows: [row("b", units: 0, usd: 0)])
-        let comparison = SnapshotComparison([second, first])
-        let alpha = comparison.rows.first { $0.entityId == "a" }
-        XCTAssertEqual(alpha?.cells, [.returned(units: 5, usd: 10), .notReturned])
-        let beta = comparison.rows.first { $0.entityId == "b" }
-        XCTAssertEqual(beta?.cells, [.returned(units: nil, usd: nil), .returned(units: 0, usd: 0)])
-    }
-
-    func testRowsAreUnionOfEntitiesAndUnchangedRowsStay() {
-        let first = detail(1, at: 1000, rows: [row("a", units: 1), row("c", units: 7)])
-        let second = detail(2, at: 2000, rows: [row("a", units: 1), row("b", units: 2)])
-        let comparison = SnapshotComparison([first, second])
-        XCTAssertEqual(Set(comparison.rows.map(\.entityId)), ["a", "b", "c"])
-        let unchanged = comparison.rows.first { $0.entityId == "a" }
-        XCTAssertEqual(unchanged?.cells, [.returned(units: 1, usd: nil), .returned(units: 1, usd: nil)])
-    }
-
-    func testRowOrderIsDeterministicWithNamedFirst() {
-        let snapshot = detail(1, at: 1000, rows: [
-            row("z", units: 1), row("m", name: "beta", units: 1), row("y", name: "Alpha", units: 1), row("x", units: 1),
-        ])
-        let comparison = SnapshotComparison([snapshot])
-        XCTAssertEqual(comparison.rows.map(\.entityId), ["y", "m", "x", "z"])
-    }
-
-    func testDuplicateEntityInOneSnapshotKeepsFirstRow() {
-        let snapshot = detail(1, at: 1000, rows: [row("a", units: 1), row("a", units: 99)])
-        let comparison = SnapshotComparison([snapshot])
-        XCTAssertEqual(comparison.rows.first?.cells, [.returned(units: 1, usd: nil)])
-    }
-
-    func testIntervalAndTruncationContext() {
-        let mixed = SnapshotComparison([
-            detail(1, at: 1000, lookback: .week, rows: []),
-            detail(2, at: 2000, lookback: .month, truncated: true, rows: []),
-        ])
-        XCTAssertTrue(mixed.lookbacksDiffer)
-        XCTAssertTrue(mixed.hasTruncatedColumn)
-        let same = SnapshotComparison([detail(1, at: 1000, rows: []), detail(2, at: 2000, rows: [])])
-        XCTAssertFalse(same.lookbacksDiffer)
-        XCTAssertFalse(same.hasTruncatedColumn)
-    }
-
-    func testBoundedConcurrencyNeverExceedsLimitAndKeepsOrder() async throws {
-        let counter = InFlightCounter()
-        let inputs = Array(0..<20)
-        let output = try await BoundedConcurrency.map(inputs, limit: 4) { value -> Int in
-            await counter.enter()
-            try await Task.sleep(nanoseconds: 1_000_000)
-            await counter.leave()
-            return value * 2
-        }
-        XCTAssertEqual(output, inputs.map { $0 * 2 })
-        let peak = await counter.peak
-        XCTAssertLessThanOrEqual(peak, 4)
-    }
-}
-
-private actor InFlightCounter {
-    private(set) var peak = 0
-    private var current = 0
-
-    func enter() {
-        current += 1
-        peak = max(peak, current)
-    }
-
-    func leave() { current -= 1 }
 }

@@ -4173,6 +4173,72 @@
           "snapshot_count": {
             "type": "integer",
             "title": "Snapshot Count"
+          },
+          "change_1d_units": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Change 1D Units"
+          },
+          "change_1d_percent": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Change 1D Percent"
+          },
+          "change_3d_units": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Change 3D Units"
+          },
+          "change_3d_percent": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Change 3D Percent"
+          },
+          "change_7d_units": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Change 7D Units"
+          },
+          "change_7d_percent": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Change 7D Percent"
           }
         },
         "additionalProperties": false,
@@ -4181,7 +4247,13 @@
           "id",
           "symbol",
           "last_captured_at",
-          "snapshot_count"
+          "snapshot_count",
+          "change_1d_units",
+          "change_1d_percent",
+          "change_3d_units",
+          "change_3d_percent",
+          "change_7d_units",
+          "change_7d_percent"
         ],
         "title": "SnapshotCoinOut"
       },

@@ -14,7 +14,7 @@ from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response, W
 from fastapi.responses import JSONResponse
 from fastapi.exceptions import RequestValidationError
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, or_, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -448,7 +448,8 @@ def create_app(settings=None, upstream=None, *, catalog_transport=None, run_sche
     async def create_account(body: s.AccountCreate, request: Request):
         client = request.app.state.upstream
         if getattr(client, "manager_mode", False):
-            raise HTTPException(409, "Browser Manager accounts require operator provisioning")
+            raise HTTPException(409, "Accounts are provisioned by the operator in Browser Manager mode; "
+                                     "add the profile in the Browser Manager configuration, then map it in the Tokenwatch browser configuration")
         if not callable(getattr(client, "add_account", None)):
             raise HTTPException(503, "Browser pool unavailable")
         try:
@@ -494,7 +495,8 @@ def create_app(settings=None, upstream=None, *, catalog_transport=None, run_sche
                 if any(value is None for value in values.values()):
                     raise HTTPException(422, "Invalid account input")
                 if "proxy_url" in values and getattr(client, "manager_mode", False):
-                    raise HTTPException(409, "Browser Manager routes require operator changes")
+                    raise HTTPException(409, "The proxy is managed by Browser Manager; on the server run "
+                                             "browser-manager-admin set-proxy PROFILE_ID")
                 getter = getattr(client, "account_config", None)
                 config, managed = getter(account_id) if getter else (None, False)
                 if {"proxy_url", "password"} & values.keys():
@@ -532,7 +534,8 @@ def create_app(settings=None, upstream=None, *, catalog_transport=None, run_sche
             with request.app.state.store.begin() as db:
                 row = find(db, Account, account_id)
                 if getattr(client, "manager_mode", False):
-                    raise HTTPException(409, "Browser Manager accounts require operator removal")
+                    raise HTTPException(409, "Accounts are removed by the operator in Browser Manager mode; "
+                                             "remove the profile mapping from the Tokenwatch browser configuration")
                 getter = getattr(client, "account_config", None)
                 _, managed = getter(account_id) if getter else (None, False)
                 if not managed or db.scalar(select(Job.id).where(Job.account_id == account_id).limit(1)) is not None:
@@ -668,10 +671,44 @@ def create_app(settings=None, upstream=None, *, catalog_transport=None, run_sche
         ids = select(coins.c.id).union(select(retained.c.id)).subquery()
         historical_symbol = select(func.min(Coin.symbol)).where(Coin.pricing_id == ids.c.id).correlate(ids).scalar_subquery()
         symbol = func.coalesce(coins.c.symbol, SnapshotCapture.last_symbol, historical_symbol, ids.c.id).label("symbol")
-        return db.execute(select(ids.c.id, symbol, SnapshotCapture.last_captured_at,
+        result = [dict(row) for row in db.execute(select(ids.c.id, symbol, SnapshotCapture.last_captured_at,
             func.coalesce(retained.c.count, 0).label("snapshot_count")).outerjoin(
                 coins, coins.c.id == ids.c.id).outerjoin(SnapshotCapture, SnapshotCapture.pricing_id == ids.c.id).outerjoin(
-                retained, retained.c.id == ids.c.id).order_by(symbol, ids.c.id)).mappings().all()
+                retained, retained.c.id == ids.c.id).order_by(symbol, ids.c.id)).mappings()]
+        # Rank snapshots once, then fetch only the four relevant daily snapshots in bulk.
+        rows = db.execute(text("""
+            WITH ranked AS (
+              SELECT id, automatic_pricing_id AS coin_id, date(created_at) AS day,
+                row_number() OVER (PARTITION BY automatic_pricing_id, date(created_at)
+                  ORDER BY created_at DESC, id DESC) AS rank
+              FROM snapshots WHERE automatic_pricing_id IS NOT NULL
+            ), daily AS (SELECT id, coin_id, day FROM ranked WHERE rank = 1),
+            newest AS (SELECT coin_id, max(day) AS day FROM daily GROUP BY coin_id)
+            SELECT daily.coin_id, daily.day, newest.day AS newest_day, r.entity_id, r.balance_unit
+            FROM daily JOIN newest ON newest.coin_id = daily.coin_id
+            LEFT JOIN snapshot_rows r ON r.snapshot_id = daily.id
+            WHERE daily.day IN (newest.day, date(newest.day, '-1 day'),
+                                date(newest.day, '-3 days'), date(newest.day, '-7 days'))
+        """)).mappings()
+        daily = defaultdict(dict)
+        newest_days = {}
+        for row in rows:
+            newest_days[row.coin_id] = date.fromisoformat(row.newest_day)
+            balances = daily[(row.coin_id, row.day)]
+            if row.entity_id is not None:
+                balances[row.entity_id] = row.balance_unit
+        for coin in result:
+            today = newest_days.get(coin["id"])
+            current = daily.get((coin["id"], today.isoformat()), {}) if today else {}
+            for days in (1, 3, 7):
+                previous = daily.get((coin["id"], (today - timedelta(days=days)).isoformat()), {}) if today else {}
+                matched = [entity for entity in current.keys() & previous.keys()
+                           if current[entity] is not None and previous[entity] is not None]
+                before = sum(previous[entity] for entity in matched)
+                change = sum(current[entity] for entity in matched) - before if matched else None
+                coin[f"change_{days}d_units"] = change
+                coin[f"change_{days}d_percent"] = change / before * 100 if change is not None and before != 0 else None
+        return result
 
     @app.get("/snapshots", response_model=list[s.SnapshotOut], dependencies=auth)
     def list_snapshots(coin_id: str, db: DB, limit: Page = 100, offset: Offset = 0):

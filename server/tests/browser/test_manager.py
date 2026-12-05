@@ -299,10 +299,14 @@ def test_ticket_scoped_login_finish_and_account_mutations(tmp_path):
         assert client.post("/accounts/a/login/finish", headers=auth).json() == {"status": "logged_in"}
         assert client.get(path).status_code == 404
         assert client.post(base + "/input", json={"kind": "key", "key": "Enter"}).status_code == 404
-        assert client.put("/accounts/a", json={"proxy_url": PROXY}, headers=auth).status_code == 409
-        assert client.post("/accounts", json={"email": "b@example.test", "password": "p", "proxy_url": PROXY},
-                           headers=auth).status_code == 409
-        assert client.delete("/accounts/a", headers=auth).status_code == 409
+        proxy = client.put("/accounts/a", json={"proxy_url": PROXY}, headers=auth)
+        assert proxy.status_code == 409 and "browser-manager-admin set-proxy" in proxy.json()["detail"]
+        create = client.post("/accounts", json={"email": "b@example.test", "password": "p", "proxy_url": PROXY},
+                             headers=auth)
+        assert create.status_code == 409 and "provisioned by the operator" in create.json()["detail"]
+        remove = client.delete("/accounts/a", headers=auth)
+        assert remove.status_code == 409 and "removed by the operator" in remove.json()["detail"]
+        assert PROXY not in proxy.text + create.text + remove.text
         password = client.put("/accounts/a", json={"password": "new"}, headers=auth)
         assert password.status_code == 200 and password.json()["password"] == "new"
     login_page = fake.calls[0][1]["page_name"]
