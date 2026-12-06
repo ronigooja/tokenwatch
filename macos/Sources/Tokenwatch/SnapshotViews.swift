@@ -5,13 +5,19 @@ import TokenwatchCore
 struct SnapshotsView: View {
     let client: APIClient
     @State private var coins: [SnapshotCoin] = []
-    @State private var coinSort = SnapshotSortState(field: SnapshotCoinSort.symbol)
+    @State private var sortOrder: [SnapshotCoinOrder] = [SnapshotCoinOrder(field: .symbol)]
     @State private var query = ""
+    @State private var selection: String?
     @State private var indexAction = ActionState()
     @State private var initialAction = ActionState()
     @State private var curveAction = ActionState()
     @State private var refreshCount = 0
     @State private var selectedCoin: SnapshotCoin?
+
+    private var coinSort: SnapshotSortState<SnapshotCoinSort> {
+        guard let order = sortOrder.first else { return .init(field: .symbol) }
+        return .init(field: order.field, ascending: order.order == .forward)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Metrics.gap) {
@@ -37,147 +43,69 @@ struct SnapshotsView: View {
         .pageLayout()
         .navigationTitle("Snapshots")
         .task(id: refreshCount) { await indexAction.load { coins = try await client.snapshotCoins() } }
+        .onChange(of: selection) { _, id in
+            guard let id, let coin = coins.first(where: { $0.id == id }) else { return }
+            selectedCoin = coin
+            selection = nil
+        }
     }
 
     private var indexContent: some View {
         let visible = SnapshotCoinIndex.matching(coins, query: query, sort: coinSort)
         return VStack(alignment: .leading, spacing: Metrics.gap) {
             SnapshotStatusLine(action: indexAction, showsProgress: false)
-            SnapshotGridHeader(columns: [
-                SnapshotColumn(title: "Coin", field: .symbol, width: SnapshotGrid.coinWidth, alignment: .leading),
-                SnapshotColumn(title: "Holdings (units)", field: .holdings, width: SnapshotGrid.holdingsWidth, alignment: .trailing),
-                SnapshotColumn(title: "1-day (%)", field: .change1d, width: SnapshotGrid.changeWidth, alignment: .trailing),
-                SnapshotColumn(title: "3-day (%)", field: .change3d, width: SnapshotGrid.changeWidth, alignment: .trailing),
-                SnapshotColumn(title: "7-day (%)", field: .change7d, width: SnapshotGrid.changeWidth, alignment: .trailing),
-                SnapshotColumn(title: "Last Captured", field: .lastCaptured, width: SnapshotGrid.dateWidth, alignment: .trailing),
-            ], sort: $coinSort)
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 0) {
-                    ForEach(visible) { coin in
-                        CoinRow(coin: coin) { selectedCoin = coin }
+            Table(visible, selection: $selection, sortOrder: $sortOrder) {
+                TableColumn("Coin", sortUsing: SnapshotCoinOrder(field: .symbol)) { (coin: SnapshotCoin) in
+                    Text(coin.symbol).lineLimit(1)
+                }.width(min: 80, ideal: 110, max: 160)
+                TableColumn("Holdings (units)", sortUsing: SnapshotCoinOrder(field: .holdings)) { (coin: SnapshotCoin) in
+                    Text(coin.holdingsUnits.map { CompactNumber.format($0) } ?? "–")
+                        .monospacedDigit().frame(maxWidth: .infinity, alignment: .trailing)
+                }.width(min: 100, ideal: 130)
+                TableColumn("1-day (%)", sortUsing: SnapshotCoinOrder(field: .change1d)) { (coin: SnapshotCoin) in
+                    Text(coin.change1DPercent.map { CompactNumber.format($0, signed: true) } ?? "–")
+                        .monospacedDigit().frame(maxWidth: .infinity, alignment: .trailing)
+                }.width(min: 70, ideal: 90)
+                TableColumn("3-day (%)", sortUsing: SnapshotCoinOrder(field: .change3d)) { (coin: SnapshotCoin) in
+                    Text(coin.change3DPercent.map { CompactNumber.format($0, signed: true) } ?? "–")
+                        .monospacedDigit().frame(maxWidth: .infinity, alignment: .trailing)
+                }.width(min: 70, ideal: 90)
+                TableColumn("7-day (%)", sortUsing: SnapshotCoinOrder(field: .change7d)) { (coin: SnapshotCoin) in
+                    Text(coin.change7DPercent.map { CompactNumber.format($0, signed: true) } ?? "–")
+                        .monospacedDigit().frame(maxWidth: .infinity, alignment: .trailing)
+                }.width(min: 70, ideal: 90)
+                TableColumn("Last Captured", sortUsing: SnapshotCoinOrder(field: .lastCaptured)) { (coin: SnapshotCoin) in
+                    Group {
+                        if let date = coin.lastCapturedAt {
+                            Text(date, format: .dateTime)
+                        } else { Text("–").foregroundStyle(.secondary) }
                     }
-                }.frame(maxWidth: .infinity, alignment: .leading)
-            }.overlay(alignment: .topLeading) {
+                    .monospacedDigit().frame(maxWidth: .infinity, alignment: .trailing)
+                }.width(min: 120, ideal: 170)
+            }
+            .frame(maxHeight: .infinity)
+            .overlay {
                 if visible.isEmpty && !indexAction.busy {
                     Text(coins.isEmpty ? "No eligible coins." : "No matches.")
-                        .foregroundStyle(.secondary).padding(.horizontal, SnapshotGrid.inset).padding(.top, 6)
+                        .foregroundStyle(.secondary)
                 }
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 }
 
-private struct ChangeCell: View {
-    let percent: Double?
+struct SnapshotCoinOrder: SortComparator {
+    typealias Compared = SnapshotCoin
 
-    var body: some View {
-        Text(percent.map { CompactNumber.format($0, signed: true) } ?? "–")
-            .monospacedDigit().snapshotColumn(width: SnapshotGrid.changeWidth, alignment: .trailing, sortSlot: true)
-    }
-}
+    let field: SnapshotCoinSort
+    var order: SortOrder = .forward
 
-private struct SnapshotColumn<Field: Hashable> {
-    let title: String
-    let field: Field?
-    let width: CGFloat?
-    let alignment: Alignment
-}
-
-private enum SnapshotGrid {
-    static let inset: CGFloat = 8
-    static let sortSlot: CGFloat = 12
-    static let coinWidth: CGFloat = 120
-    static let holdingsWidth: CGFloat = 130
-    static let changeWidth: CGFloat = 90
-    static let dateWidth: CGFloat = 170
-}
-
-private extension View {
-    func snapshotColumn(width: CGFloat?, alignment: Alignment, sortSlot: Bool = false) -> some View {
-        padding(.trailing, sortSlot ? SnapshotGrid.sortSlot : 0)
-            .frame(minWidth: width ?? 0, maxWidth: width ?? .infinity, alignment: alignment)
-            .padding(.horizontal, SnapshotGrid.inset)
-    }
-}
-
-@MainActor
-private struct SnapshotGridHeader<Field: Hashable>: View {
-    let columns: [SnapshotColumn<Field>]
-    @Binding var sort: SnapshotSortState<Field>
-
-    var body: some View {
-        HStack(spacing: 0) {
-            ForEach(Array(columns.enumerated()), id: \.offset) { _, column in
-                cell(column)
-            }
-        }
-        .font(.caption.weight(.semibold))
-        .foregroundStyle(.secondary)
-        .frame(height: 24)
-    }
-
-    @ViewBuilder private func cell(_ column: SnapshotColumn<Field>) -> some View {
-        if let field = column.field {
-            let current = sort
-            let active = current.field == field
-            Button { sort = current.selecting(field) } label: {
-                HStack(spacing: 4) {
-                    Text(column.title)
-                    Image(systemName: current.ascending ? "chevron.up" : "chevron.down")
-                        .font(.caption2)
-                        .frame(width: SnapshotGrid.sortSlot - 4)
-                        .opacity(active ? 1 : 0)
-                }
-                .frame(maxWidth: .infinity, alignment: column.alignment)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .snapshotColumn(width: column.width, alignment: column.alignment)
-            .accessibilityLabel(column.title)
-            .accessibilityValue(active ? (current.ascending ? "Sorted ascending" : "Sorted descending") : "Not sorted")
-            .help("Sort by \(column.title)")
-        } else {
-            Text(column.title)
-                .snapshotColumn(width: column.width, alignment: column.alignment)
-        }
-    }
-}
-
-@MainActor
-private struct CoinRow: View {
-    let coin: SnapshotCoin
-    let open: () -> Void
-
-    var body: some View {
-        Button(action: open) {
-            HStack(spacing: 0) {
-                Text(coin.symbol).lineLimit(1).snapshotColumn(width: SnapshotGrid.coinWidth, alignment: .leading)
-                Text(coin.holdingsUnits.map { CompactNumber.format($0) } ?? "–").monospacedDigit()
-                    .snapshotColumn(width: SnapshotGrid.holdingsWidth, alignment: .trailing, sortSlot: true)
-                ChangeCell(percent: coin.change1DPercent)
-                ChangeCell(percent: coin.change3DPercent)
-                ChangeCell(percent: coin.change7DPercent)
-                Group {
-                    if let date = coin.lastCapturedAt {
-                        Text(date, format: .dateTime)
-                    } else { Text("–").foregroundStyle(.secondary) }
-                }.snapshotColumn(width: SnapshotGrid.dateWidth, alignment: .trailing, sortSlot: true)
-            }
-            .padding(.vertical, 6)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .modifier(RowHover())
-    }
-}
-
-private struct RowHover: ViewModifier {
-    @State private var hovering = false
-
-    func body(content: Content) -> some View {
-        content
-            .background(RoundedRectangle(cornerRadius: 4).fill(hovering ? Color.primary.opacity(0.08) : Color.clear))
-            .onHover { hovering = $0 }
+    func compare(_ lhs: SnapshotCoin, _ rhs: SnapshotCoin) -> ComparisonResult {
+        guard lhs.id != rhs.id else { return .orderedSame }
+        let sort = SnapshotSortState(field: field, ascending: order == .forward)
+        let first = SnapshotCoinIndex.matching([lhs, rhs], query: "", sort: sort).first
+        return first?.id == lhs.id ? .orderedAscending : .orderedDescending
     }
 }
 
