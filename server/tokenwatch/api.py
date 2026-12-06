@@ -14,7 +14,7 @@ from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response, W
 from fastapi.responses import JSONResponse
 from fastapi.exceptions import RequestValidationError
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from sqlalchemy import func, or_, select, text
+from sqlalchemy import delete, func, or_, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -78,7 +78,7 @@ def add_bounds(query, column, lower, upper):
 
 
 def resource(app, path, model, request_model, response_model, *, key="id", key_type=s.Ref,
-             generated=False, validate=None, remove=None, validate_update=None):
+             generated=False, validate=None, remove=None, validate_update=None, after_save=None):
     route = f"/{path}"
     item_route = f"{route}/{{resource_id}}"
     auth = [Depends(authorize)]
@@ -102,6 +102,8 @@ def resource(app, path, model, request_model, response_model, *, key="id", key_t
             setattr(current, field, value)
         db.add(current)
         db.flush()
+        if after_save:
+            after_save(db, current)
         return current
 
     def create(body: request_model, db: DB):
@@ -145,6 +147,8 @@ def validate_account(db, current, values):
 
 
 def validate_job(db, current, values):
+    if values["kind"] == "transfers" or current.kind == "transfers":
+        raise HTTPException(409, "Transfer jobs are managed by subscriptions")
     if values["account_id"] is not None:
         find(db, Account, values["account_id"])
     if values["coin_id"]:
@@ -155,6 +159,31 @@ def validate_job(db, current, values):
 
 def validate_subscription(db, current, values):
     find(db, Coin, current.coin_id)
+
+
+# Fallback delay after a failed attempt; a successful run schedules itself from the observed transfer rate.
+TRANSFER_RETRY_SECONDS = 60
+
+
+def sync_transfer_job(db, subscription):
+    """Keep the coin's transfer job in step with its subscription. The job uses any eligible account."""
+    job = db.scalar(select(Job).where(Job.kind == "transfers", Job.coin_id == subscription.coin_id))
+    if job is None:
+        db.add(Job(kind="transfers", coin_id=subscription.coin_id, account_id=None, options={},
+                   interval_seconds=TRANSFER_RETRY_SECONDS, enabled=subscription.enabled))
+        return
+    if subscription.enabled and not job.enabled:
+        job.next_run, job.wait_reason = 0, None
+    job.enabled, job.account_id = subscription.enabled, None
+
+
+def remove_subscription(db, subscription):
+    db.execute(delete(Job).where(Job.kind == "transfers", Job.coin_id == subscription.coin_id))
+
+
+def sync_all_transfer_jobs(db):
+    for subscription in db.scalars(select(Subscription)):
+        sync_transfer_job(db, subscription)
 
 
 def validate_rule_update(current, body):
@@ -182,6 +211,8 @@ def create_app(settings=None, upstream=None, *, catalog_transport=None, run_sche
                 raise ValueError("upstream_factory must be module:factory")
             client = getattr(import_module(module), factory)(config)
         store = open_store(config.database)
+        with store.begin() as db:
+            sync_all_transfer_jobs(db)
         app.state.settings, app.state.store, app.state.upstream = config, store, client
         app.state.accounts_lock = asyncio.Lock()
         app.state.timezone_detector = timezone_detector
@@ -262,7 +293,8 @@ def create_app(settings=None, upstream=None, *, catalog_transport=None, run_sche
         return JSONResponse(status_code=422, content={"detail": jsonable_encoder(error.errors())})
 
     resource(app, "subscriptions", Subscription, s.SubscriptionInput, s.SubscriptionOut,
-             key="coin_id", key_type=s.CoinRef, validate=validate_subscription)
+             key="coin_id", key_type=s.CoinRef, validate=validate_subscription,
+             remove=remove_subscription, after_save=sync_transfer_job)
     resource(app, "jobs", Job, s.JobInput, s.JobOut, generated=True, key_type=int, validate=validate_job)
     resource(app, "rules", Rule, s.RuleInput, s.RuleOut, generated=True, key_type=int, validate_update=validate_rule_update)
 

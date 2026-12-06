@@ -485,18 +485,19 @@ def test_catalog_pass_rechecks_job_and_resumes(core, settings, change):
                 assert (await client.delete(f"/jobs/{job_id}")).status_code == 204
             elif change == "closing":
                 gate.closing = True
-            elif change in ("options", "coin"):
+            elif change in ("options", "coin", "kind"):
                 # These configurations are rejected by the public API but may exist in the store.
                 with store.begin() as db:
                     current = db.get(Job, job_id)
                     if change == "options":
                         current.options = {"test": 1}
+                    elif change == "kind":
+                        current.kind, current.coin_id = "transfers", "ABC"
                     else:
                         current.coin_id = "ABC"
             elif change != "unchanged":
                 updates = {"disable": {"enabled": False}, "account": {"account_id": "b"},
-                           "interval": {"interval_seconds": 60},
-                           "kind": {"kind": "transfers", "coin_id": "ABC", "options": {}}}
+                           "interval": {"interval_seconds": 60}}
                 response = await client.put(f"/jobs/{job_id}", json={**body, **updates[change]})
                 assert response.status_code == 200, response.text
             release.set()

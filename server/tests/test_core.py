@@ -558,10 +558,17 @@ def test_api_crud_filters_and_socket(settings):
         assert client.get("/accounts/a/session").json() == {"status": "logged_in"}
         assert client.get("/coins/ABC").json()["status"] == "supported"
         assert client.put("/subscriptions/ABC", json={"enabled": True}).status_code == 200
-        assert client.post("/jobs", json={"kind": "transfers", "account_id": "a", "coin_id": "ABC",
-                                          "interval_seconds": 60}).status_code == 201
+        jobs = [job for job in client.get("/jobs").json() if job["kind"] == "transfers"]
+        assert [(job["coin_id"], job["account_id"], job["enabled"]) for job in jobs] == [("ABC", None, True)]
         assert client.post("/jobs", json={"kind": "transfers", "account_id": "a", "coin_id": "ABC",
                                           "interval_seconds": 60}).status_code == 409
+        assert client.put("/subscriptions/ABC", json={"enabled": False}).status_code == 200
+        assert client.get(f"/jobs/{jobs[0]['id']}").json()["enabled"] is False
+        assert client.put("/subscriptions/ABC", json={"enabled": True}).status_code == 200
+        assert client.get(f"/jobs/{jobs[0]['id']}").json()["enabled"] is True
+        assert client.delete("/subscriptions/ABC").status_code == 204
+        assert client.get(f"/jobs/{jobs[0]['id']}").status_code == 404
+        assert client.put("/subscriptions/ABC", json={"enabled": True}).status_code == 200
         assert client.put("/exclusions/ABC", json={"reason": "test"}).status_code == 200
         assert client.delete("/exclusions/ABC").status_code == 204
         assert client.put("/coins/ABC/mapping", json={"pricing_id": "abc"}).status_code == 200
