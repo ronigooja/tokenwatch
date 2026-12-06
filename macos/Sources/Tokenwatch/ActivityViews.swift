@@ -62,7 +62,9 @@ struct EventsView: View {
                     TableColumn("Level") { (event: Event) in
                         Text(event.level.rawValue).foregroundStyle(event.level == .important ? Color.red : Color.primary)
                     }
-                }.frame(minWidth: 460)
+                }
+                .rowHover()
+                .frame(minWidth: 460)
                 if selection.count == 1, let event = events.first(where: { selection.contains($0.id) }) {
                     details(event).frame(minWidth: 220, idealWidth: 260)
                 }
@@ -222,6 +224,7 @@ struct TransfersView: View {
                 if row.gap { Label("Gap", systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange) }
             }.width(55)
         }
+        .rowHover()
     }
 
     private func party(_ entity: String?, _ address: String?) -> some View {

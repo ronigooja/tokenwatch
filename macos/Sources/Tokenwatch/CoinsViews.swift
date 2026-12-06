@@ -55,7 +55,9 @@ struct CoinsView: View {
                     TableColumn("Arkham coin number") { (coin: Coin) in Text(coin.pricingId ?? "—") }
                     TableColumn("Chains") { (coin: Coin) in Text(coin.chains.joined(separator: ", ")).lineLimit(1) }
                     TableColumn("Source") { (coin: Coin) in Text(coin.sources.map(\.label).joined(separator: ", ")) }
-                }.frame(minWidth: 460)
+                }
+                .rowHover()
+                .frame(minWidth: 460)
                 if let coin = selected {
                     detail(coin).frame(minWidth: 240, idealWidth: 280)
                 }

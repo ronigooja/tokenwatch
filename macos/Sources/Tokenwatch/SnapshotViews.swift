@@ -83,6 +83,7 @@ struct SnapshotsView: View {
                     .monospacedDigit().frame(maxWidth: .infinity, alignment: .trailing)
                 }.width(min: 120, ideal: 170)
             }
+            .rowHover()
             .frame(maxHeight: .infinity)
             .overlay {
                 if visible.isEmpty && !indexAction.busy {

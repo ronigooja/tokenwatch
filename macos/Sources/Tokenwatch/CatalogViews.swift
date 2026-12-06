@@ -37,11 +37,13 @@ struct CatalogRulesView: View {
                     TableColumn("Value", value: \.value)
                     TableColumn("Reason", value: \.reason)
                 }
+                .rowHover()
             case .futures:
                 Table(futures, selection: $selection) {
                     TableColumn("Base", value: \.base)
                     TableColumn("Symbol", value: \.symbol)
                 }
+                .rowHover()
             case .chains:
                 Table(chains) {
                     TableColumn("Alpha Chain ID", value: \.alphaChainId)
@@ -52,6 +54,7 @@ struct CatalogRulesView: View {
                         Text(String(row.arkhamChains.count)).monospacedDigit()
                     }.width(90)
                 }
+                .rowHover()
             }
         }.pageLayout()
             .navigationTitle("Catalog Rules")

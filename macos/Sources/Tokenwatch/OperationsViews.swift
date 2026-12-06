@@ -104,6 +104,7 @@ struct SubscriptionsView: View {
                 TableColumn("Next Run") { (row: TokenwatchCore.Subscription) in Text(nextRun(row.coinId)) }
                 TableColumn("Wait") { (row: TokenwatchCore.Subscription) in Text(waiting(row.coinId)).lineLimit(1) }
             }
+            .rowHover()
             if let selected {
                 ToolbarRow(leading: { EmptyView() }, trailing: {
                     Button(selected.enabled ? "Disable" : "Enable") {
@@ -238,6 +239,7 @@ struct JobsView: View {
             TableColumn("Wait") { (job: Job) in Text(job.waitReason ?? "—").lineLimit(1).help(job.waitReason ?? "") }
             TableColumn("Last Error") { (job: Job) in Text(job.lastError ?? "").lineLimit(1).help(job.lastError ?? "") }
         }
+        .rowHover()
     }
 
     private var exclusionPanel: some View {
@@ -265,6 +267,7 @@ struct JobsView: View {
                 TableColumn("Coin") { (row: Exclusion) in Text(coinLabel(row.coinId, coins)).help(row.coinId) }
                 TableColumn("Reason", value: \.reason)
             }
+            .rowHover()
         }.padding(Metrics.gap)
             .confirmationDialog("Remove the selected global exclusion?", isPresented: $confirmingExclusion) {
                 Button("Remove Exclusion", role: .destructive) {

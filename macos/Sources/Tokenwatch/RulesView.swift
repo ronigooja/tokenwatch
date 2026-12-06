@@ -32,6 +32,7 @@ struct RulesView: View {
                 TableColumn("Push") { (rule: Rule) in Text(rule.push ? "Yes" : "No") }
                 TableColumn("Cooldown (s)") { (rule: Rule) in Text(number(rule.cooldownSeconds)) }
             }
+            .rowHover()
         }.pageLayout()
             .navigationTitle("Rules")
             .task { await action.load { rules = try await client.rules() } }

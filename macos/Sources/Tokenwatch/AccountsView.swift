@@ -52,6 +52,7 @@ struct AccountsView: View {
                 TableColumn("Failures") { (account: Account) in Text(String(account.failures)) }
                     .width(min: 60, ideal: 70, max: 90)
             }
+            .rowHover()
             ToolbarRow(leading: {
                 EmptyView()
             }, trailing: {
