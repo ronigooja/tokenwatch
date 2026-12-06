@@ -14,8 +14,8 @@ struct SnapshotsView: View {
     @State private var selectedCoin: SnapshotCoin?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
+        VStack(alignment: .leading, spacing: Metrics.gap) {
+            ToolbarRow(leading: {
                 if let coin = selectedCoin {
                     Button { selectedCoin = nil } label: { Label("Back", systemImage: "chevron.left") }
                         .keyboardShortcut(.cancelAction)
@@ -24,9 +24,9 @@ struct SnapshotsView: View {
                     TextField("Search symbol", text: $query).textFieldStyle(.roundedBorder)
                         .frame(maxWidth: 260, alignment: .leading)
                 }
-                Spacer()
+            }, trailing: {
                 RefreshButton(action: selectedCoin == nil ? indexAction : (initialAction.busy ? initialAction : curveAction)) { refreshCount += 1 }
-            }.frame(minHeight: 28)
+            })
             if let coin = selectedCoin {
                 SnapshotCurvesView(client: client, coin: coin, initialAction: initialAction, curveAction: $curveAction)
                     .id("\(coin.id)-\(refreshCount)")
@@ -34,14 +34,14 @@ struct SnapshotsView: View {
                 indexContent
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .pageLayout()
         .navigationTitle("Snapshots")
         .task(id: refreshCount) { await indexAction.load { coins = try await client.snapshotCoins() } }
     }
 
     private var indexContent: some View {
         let visible = SnapshotCoinIndex.matching(coins, query: query, sort: coinSort)
-        return VStack(alignment: .leading, spacing: 8) {
+        return VStack(alignment: .leading, spacing: Metrics.gap) {
             SnapshotStatusLine(action: indexAction, showsProgress: false)
             SnapshotGridHeader(columns: [
                 SnapshotColumn(title: "Coin", field: .symbol, width: SnapshotGrid.coinWidth, alignment: .leading),
@@ -188,7 +188,7 @@ struct SnapshotStatusLine: View {
 
     var body: some View {
         if showsProgress || action.error != nil {
-            HStack(spacing: 8) {
+            HStack(spacing: Metrics.gap) {
                 if showsProgress { ProgressView().controlSize(.small).opacity(action.busy ? 1 : 0) }
                 if let error = action.error {
                     Text(error).foregroundStyle(.red).lineLimit(1).truncationMode(.tail)

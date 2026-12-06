@@ -44,8 +44,7 @@ struct AccountForm: View {
             TextField("Proxy", text: $proxyURL, prompt: Text("socks5h://user:pass@host:port"))
                 .textFieldStyle(.roundedBorder).focused($focus, equals: .proxy)
             ActionNotice(action: action)
-            HStack(spacing: 8) {
-                Spacer()
+            ToolbarRow(leading: { EmptyView() }, trailing: {
                 Button("Cancel") { dismiss() }
                 if existing == nil {
                     Button("Add Account") { action.run { try await add(.login) } }
@@ -53,7 +52,7 @@ struct AccountForm: View {
                 } else {
                     Button("Save") { action.run { try await update() } }
                 }
-            }.frame(minHeight: 28)
+            })
         }.formStyle(.grouped).frame(width: 420).disabled(action.busy).interactiveDismissDisabled(action.busy)
     }
 
@@ -143,13 +142,13 @@ struct LoginSheet: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
+        VStack(alignment: .leading, spacing: Metrics.gap) {
+            ToolbarRow(leading: {
                 Text("\(title): \(account.label)").font(.headline)
-                Spacer()
+            }, trailing: {
                 Button("Close") { dismiss() }.keyboardShortcut(.cancelAction)
                 Button("Done") { action.run { try await finish() } }.disabled(action.busy)
-            }.frame(minHeight: 28)
+            })
             Group {
                 if let message = action.error ?? note {
                     Text(message).foregroundStyle(.red).textSelection(.enabled)

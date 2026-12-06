@@ -13,16 +13,16 @@ struct RulesView: View {
     @State private var action = ActionState()
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
+        VStack(alignment: .leading, spacing: Metrics.gap) {
+            ToolbarRow(leading: {
                 Button("New Rule…") { edit = Edit(rule: nil) }
                 Button("Edit…") {
                     if let rule = rules.first(where: { $0.id == selection }) { edit = Edit(rule: rule) }
                 }.disabled(selection == nil)
                 Button("Delete…", role: .destructive) { confirming = true }.disabled(selection == nil)
-                Spacer()
+            }, trailing: {
                 RefreshButton(action: action) { action.run { rules = try await client.rules() } }
-            }.frame(minHeight: 28).disabled(action.busy)
+            }).disabled(action.busy)
             ActionNotice(action: action, showsProgress: false)
             Table(rules, selection: $selection) {
                 TableColumn("Name", value: \.name)
@@ -32,7 +32,7 @@ struct RulesView: View {
                 TableColumn("Push") { (rule: Rule) in Text(rule.push ? "Yes" : "No") }
                 TableColumn("Cooldown (s)") { (rule: Rule) in Text(number(rule.cooldownSeconds)) }
             }
-        }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        }.pageLayout()
             .navigationTitle("Rules")
             .task { await action.load { rules = try await client.rules() } }
             .sheet(item: $edit) { record in
@@ -112,13 +112,12 @@ private struct RuleForm: View {
                 TextField("Merge window (seconds)", text: $merge)
             }
             ActionNotice(action: action)
-            HStack(spacing: 8) {
-                Spacer()
+            ToolbarRow(leading: { EmptyView() }, trailing: {
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
                 Button("Save Rule") { action.run { try await save() } }
                     .keyboardShortcut(.defaultAction)
                     .disabled(name.nonblank == nil || source == nil || level == nil)
-            }.frame(minHeight: 28)
+            })
         }.formStyle(.grouped).frame(width: 490, height: 635)
             .disabled(action.busy).interactiveDismissDisabled(action.busy)
             .defaultFocus($nameFocused, true)
