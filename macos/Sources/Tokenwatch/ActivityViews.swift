@@ -41,7 +41,6 @@ struct EventsView: View {
                 Spacer()
                 RefreshButton(action: action) { action.run { try await load(applied) } }
             }.frame(minHeight: 28).disabled(action.busy)
-            Text(model.status).font(.caption).foregroundStyle(.secondary)
             ActionNotice(action: action, showsProgress: false)
             HStack {
                 CoinPicker(coins: coins, selection: $coin)

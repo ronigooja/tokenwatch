@@ -356,7 +356,8 @@ private struct MainView: View {
             if model.location == .settings {
                 SettingsView(model: model)
             } else if let client = model.client {
-                page(client).id(model.revision).padding()
+                page(client).id(model.revision)
+                    .padding(.horizontal, 12).padding(.bottom, 12).padding(.top, 4)
             } else {
                 ContentUnavailableView {
                     Label("No Server Configured", systemImage: "network.slash")
