@@ -16,6 +16,7 @@ struct EventsView: View {
     @State private var selection: Set<Int> = []
     @State private var confirming = false
     @State private var action = ActionState()
+    @State private var filterTask: Task<Void, Never>?
 
     private var events: [Event] {
         var values: [Int: Event] = [:]
@@ -48,7 +49,6 @@ struct EventsView: View {
                 DateBound(title: "From", date: $draft.start)
                 DateBound(title: "Through", date: $draft.end)
             }, trailing: {
-                Button("Apply Filters") { action.run { try await apply(offset: 0) } }
                 RefreshButton(action: action) { action.run { try await load(applied) } }
             })
             .disabled(action.busy)
@@ -82,6 +82,14 @@ struct EventsView: View {
                 Button("Delete…", role: .destructive) { confirming = true }.disabled(selection.isEmpty || action.busy)
             })
         }.pageLayout()
+        .onChange(of: coin) { _, _ in scheduleApply(debounced: true) }
+        .onChange(of: kind) { _, _ in scheduleApply(debounced: true) }
+        .onChange(of: minUSD) { _, _ in scheduleApply(debounced: true) }
+        .onChange(of: maxUSD) { _, _ in scheduleApply(debounced: true) }
+        .onChange(of: draft.level) { _, _ in scheduleApply(debounced: false) }
+        .onChange(of: draft.start) { _, _ in scheduleApply(debounced: false) }
+        .onChange(of: draft.end) { _, _ in scheduleApply(debounced: false) }
+        .onSubmit { scheduleApply(debounced: false) }
         .navigationTitle("Events")
         .confirmationDialog("Delete \(selection.count) selected event\(selection.count == 1 ? "" : "s")?", isPresented: $confirming) {
             Button("Delete Events", role: .destructive) {
@@ -113,7 +121,18 @@ struct EventsView: View {
         }
     }
 
-    private func apply(offset: Int) async throws {
+    private func scheduleApply(debounced: Bool) {
+        filterTask = restartFilter(after: filterTask, action: action, debounced: debounced) { try await applyIfChanged() }
+    }
+
+    private func applyIfChanged() async throws {
+        var current = applied
+        current.page = Page()
+        guard try makeFilter(offset: 0) != current else { return }
+        try await apply(offset: 0)
+    }
+
+    private func makeFilter(offset: Int) throws -> EventFilter {
         var filter = draft
         filter.coinId = coin.nonblank
         filter.kind = kind.nonblank
@@ -122,12 +141,18 @@ struct EventsView: View {
         try validateBounds(filter.minUsd, filter.maxUsd, "USD")
         try validateBounds(filter.start, filter.end, "Time")
         filter.page = Page(offset: offset)
-        try await load(filter)
+        return filter
+    }
+
+    private func apply(offset: Int) async throws {
+        try await load(try makeFilter(offset: offset))
         selection = []
     }
 
     private func load(_ filter: EventFilter) async throws {
-        rows = try await client.events(filter)
+        let fetched = try await client.events(filter)
+        try Task.checkCancellation()
+        rows = fetched
         applied = filter
         await model.resolveCoins(rows.map(\.coinId))
     }
@@ -166,6 +191,7 @@ struct TransfersView: View {
     @State private var rows: [Transfer] = []
     @State private var coins: [Coin] = []
     @State private var selection: String?
+    @State private var filterTask: Task<Void, Never>?
 
     var body: some View {
         VStack(alignment: .leading, spacing: Metrics.gap) {
@@ -191,7 +217,6 @@ struct TransfersView: View {
                 DateBound(title: "From", date: $draft.start)
                 DateBound(title: "Through", date: $draft.end)
             }, trailing: {
-                Button("Apply Filters") { action.run { try await apply() } }
                 RefreshButton(action: action) { action.run { try await load(applied) } }
             })
             .disabled(action.busy)
@@ -208,6 +233,28 @@ struct TransfersView: View {
         }.pageLayout().navigationTitle("Transfer History")
             .task { await action.load { try await load(applied) } }
             .task { coins = (try? await client.coins()) ?? [] }
+            .onChange(of: coin) { _, _ in scheduleApply(debounced: true) }
+            .onChange(of: minUSD) { _, _ in scheduleApply(debounced: true) }
+            .onChange(of: maxUSD) { _, _ in scheduleApply(debounced: true) }
+            .onChange(of: draft.direction) { _, _ in scheduleApply(debounced: false) }
+            .onChange(of: entity) { _, _ in scheduleApply(debounced: true) }
+            .onChange(of: address) { _, _ in scheduleApply(debounced: true) }
+            .onChange(of: chain) { _, _ in scheduleApply(debounced: true) }
+            .onChange(of: hash) { _, _ in scheduleApply(debounced: true) }
+            .onChange(of: draft.start) { _, _ in scheduleApply(debounced: false) }
+            .onChange(of: draft.end) { _, _ in scheduleApply(debounced: false) }
+            .onSubmit { scheduleApply(debounced: false) }
+    }
+
+    private func scheduleApply(debounced: Bool) {
+        filterTask = restartFilter(after: filterTask, action: action, debounced: debounced) { try await applyIfChanged() }
+    }
+
+    private func applyIfChanged() async throws {
+        var current = applied
+        current.page = Page()
+        guard try makeFilter() != current else { return }
+        try await apply()
     }
 
     private var transferTable: some View {
@@ -231,7 +278,7 @@ struct TransfersView: View {
         Text(entity ?? address ?? "—").truncationMode(.middle).help([entity, address].compactMap { $0 }.joined(separator: " · "))
     }
 
-    private func apply() async throws {
+    private func makeFilter() throws -> TransferFilter {
         var filter = draft
         filter.coinId = coin.nonblank
         filter.entity = entity.nonblank
@@ -242,13 +289,32 @@ struct TransfersView: View {
         filter.maxUsd = try maxUSD.nonnegative("Max USD")
         try validateBounds(filter.minUsd, filter.maxUsd, "USD")
         try validateBounds(filter.start, filter.end, "Time")
-        try await load(filter)
+        return filter
+    }
+
+    private func apply() async throws {
+        try await load(try makeFilter())
     }
 
     private func load(_ filter: TransferFilter) async throws {
-        rows = try await client.transfers(filter)
+        let fetched = try await client.transfers(filter)
+        try Task.checkCancellation()
+        rows = fetched
         applied = filter
         selection = nil
+    }
+}
+
+@MainActor
+private func restartFilter(after previous: Task<Void, Never>?, action: ActionState, debounced: Bool,
+                           _ work: @escaping @MainActor () async throws -> Void) -> Task<Void, Never> {
+    previous?.cancel()
+    return Task {
+        if debounced { try? await Task.sleep(for: .milliseconds(300)) }
+        await previous?.value
+        while action.busy, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(50)) }
+        guard !Task.isCancelled else { return }
+        await action.load(work)
     }
 }
 
