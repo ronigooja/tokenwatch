@@ -56,7 +56,7 @@ private struct HoverCard: View {
                 }.font(.caption)
             }
         }
-        .padding(8)
+        .padding(Metrics.gap)
         .frame(minWidth: 180)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 6))
         .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.primary.opacity(0.15)))
@@ -160,12 +160,12 @@ struct SnapshotCurvesView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: Metrics.gap) {
             SnapshotStatusLine(action: initialAction, showsProgress: false)
             if loaded && !hasSnapshot {
                 Text("No snapshots.").foregroundStyle(.secondary)
             } else if loaded {
-                VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: Metrics.gap) {
                     SnapshotStatusLine(action: curveAction, showsProgress: false)
                     if let curve, points.isEmpty && !curveAction.busy {
                         Text("No data in range.").foregroundStyle(.secondary)

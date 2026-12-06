@@ -397,7 +397,7 @@ private struct SettingsView: View {
     @FocusState private var addressFocused: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: Metrics.gap) {
             Form {
                 Section {
                     TextField("Server URL", text: $address).textFieldStyle(.roundedBorder).focused($addressFocused)
@@ -405,8 +405,7 @@ private struct SettingsView: View {
                 } header: {
                     Text("Server")
                 } footer: {
-                    HStack(spacing: 8) {
-                        Spacer()
+                    ToolbarRow(leading: { EmptyView() }, trailing: {
                         Button("Forget Server…", role: .destructive) { confirming = true }
                             .buttonStyle(.plain)
                             .disabled(model.serverAddress.isEmpty)
@@ -417,7 +416,7 @@ private struct SettingsView: View {
                                 address = model.serverAddress
                             }
                         }.buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
-                    }.frame(maxWidth: .infinity, minHeight: 28, alignment: .trailing)
+                    })
                 }
                 Section("Connection") {
                     LabeledContent("Status", value: model.status).lineLimit(1)
