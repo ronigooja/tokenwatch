@@ -194,11 +194,8 @@ struct JobsView: View {
         VStack(alignment: .leading, spacing: Metrics.gap) {
             ToolbarRow(leading: {
                 Button("New Job…") { edit = Edit(job: nil) }
-                Button("Edit…") {
-                    if let job = jobs.first(where: { $0.id == selectedJob }) { edit = Edit(job: job) }
-                }.disabled(selected == nil || selected?.kind == .transfers)
-                Button("Delete…", role: .destructive) { confirmingJob = true }
-                    .disabled(selected == nil || selected?.kind == .transfers)
+                Button(editLabel) { editSelected() }.disabled(selected == nil)
+                Button("Delete…", role: .destructive) { confirmingJob = true }.disabled(selected == nil)
             }, trailing: {
                 RefreshButton(action: action) { action.run { try await load() } }
             }).disabled(action.busy)
@@ -217,12 +214,40 @@ struct JobsView: View {
                     edit = nil
                 }
             }
-            .confirmationDialog("Delete the selected job?", isPresented: $confirmingJob) {
+            .confirmationDialog(deleteTitle, isPresented: $confirmingJob) {
                 Button("Delete Job", role: .destructive) {
-                    guard let id = selectedJob else { return }
-                    action.run { try await client.deleteJob(id); jobs.removeAll { $0.id == id }; selectedJob = nil }
+                    guard let job = selected else { return }
+                    action.run {
+                        if job.kind == .transfers, let coinId = job.coinId {
+                            try await client.deleteSubscription(coinId)
+                            try await load()
+                        } else {
+                            try await client.deleteJob(job.id)
+                            jobs.removeAll { $0.id == job.id }
+                        }
+                        selectedJob = nil
+                    }
                 }
             }
+    }
+
+    private var editLabel: String {
+        guard let selected, selected.kind == .transfers else { return "Edit…" }
+        return selected.enabled ? "Disable" : "Enable"
+    }
+
+    private var deleteTitle: String {
+        selected?.kind == .transfers ? "Delete the subscription and its transfers job?" : "Delete the selected job?"
+    }
+
+    private func editSelected() {
+        guard let job = selected else { return }
+        guard job.kind == .transfers else { edit = Edit(job: job); return }
+        guard let coinId = job.coinId else { return }
+        action.run {
+            _ = try await client.saveSubscription(coinId, enabled: !job.enabled)
+            try await load()
+        }
     }
 
     private var jobsTable: some View {
