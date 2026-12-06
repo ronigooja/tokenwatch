@@ -52,7 +52,7 @@ struct ActionNotice: View {
     }
 }
 
-enum Layout {
+enum Metrics {
     static let gap: CGFloat = 8
     static let rowHeight: CGFloat = 28
 }
@@ -68,11 +68,11 @@ struct ToolbarRow<Leading: View, Trailing: View>: View {
     }
 
     var body: some View {
-        HStack(spacing: Layout.gap) {
+        HStack(spacing: Metrics.gap) {
             leading
-            Spacer(minLength: Layout.gap)
+            Spacer(minLength: Metrics.gap)
             trailing
-        }.frame(minHeight: Layout.rowHeight)
+        }.frame(minHeight: Metrics.rowHeight)
     }
 }
 
@@ -83,7 +83,7 @@ struct FilterRow<Content: View>: View {
     init(@ViewBuilder content: () -> Content) { self.content = content() }
 
     var body: some View {
-        HStack(spacing: Layout.gap) { content }.frame(minHeight: Layout.rowHeight)
+        HStack(spacing: Metrics.gap) { content }.frame(minHeight: Metrics.rowHeight)
     }
 }
 
