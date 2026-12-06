@@ -560,12 +560,30 @@ def test_api_crud_filters_and_socket(settings):
         assert client.put("/subscriptions/ABC", json={"enabled": True}).status_code == 200
         jobs = [job for job in client.get("/jobs").json() if job["kind"] == "transfers"]
         assert [(job["coin_id"], job["account_id"], job["enabled"]) for job in jobs] == [("ABC", None, True)]
-        assert client.post("/jobs", json={"kind": "transfers", "account_id": "a", "coin_id": "ABC",
-                                          "interval_seconds": 60}).status_code == 409
+        job_url = f"/jobs/{jobs[0]['id']}"
+        job_input = {"kind": "transfers", "account_id": "a", "coin_id": "ABC",
+                     "interval_seconds": 123, "enabled": False}
+        response = client.post("/jobs", json=job_input)
+        assert response.status_code == 409
+        assert response.json()["detail"] == "Transfer jobs are created by subscriptions"
+        updated = client.put(job_url, json=job_input)
+        assert updated.status_code == 200
+        assert (updated.json()["account_id"], updated.json()["interval_seconds"], updated.json()["enabled"]) == ("a", 123, False)
+        assert client.get("/subscriptions/ABC").json()["enabled"] is False
+        assert client.put(job_url, json={**job_input, "coin_id": "OTHER"}).status_code == 409
+        assert client.put(job_url, json={**job_input, "kind": "coin_catalog", "coin_id": None}).status_code == 409
+        assert client.put(job_url, json={**job_input, "enabled": True}).status_code == 200
+        assert client.get("/subscriptions/ABC").json()["enabled"] is True
         assert client.put("/subscriptions/ABC", json={"enabled": False}).status_code == 200
         assert client.get(f"/jobs/{jobs[0]['id']}").json()["enabled"] is False
         assert client.put("/subscriptions/ABC", json={"enabled": True}).status_code == 200
         assert client.get(f"/jobs/{jobs[0]['id']}").json()["enabled"] is True
+        assert client.get(job_url).json()["interval_seconds"] == 123
+        assert client.get(job_url).json()["account_id"] == "a"
+        assert client.delete(job_url).status_code == 204
+        assert client.get("/subscriptions/ABC").status_code == 404
+        assert client.put("/subscriptions/ABC", json={"enabled": True}).status_code == 200
+        jobs = [job for job in client.get("/jobs").json() if job["kind"] == "transfers"]
         assert client.delete("/subscriptions/ABC").status_code == 204
         assert client.get(f"/jobs/{jobs[0]['id']}").status_code == 404
         assert client.put("/subscriptions/ABC", json={"enabled": True}).status_code == 200
