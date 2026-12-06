@@ -304,6 +304,21 @@ class EventOut(Schema):
     data: dict
 
 
+class DeleteEventsInput(Schema):
+    ids: list[Annotated[int, Field(gt=0, strict=True)]] = Field(min_length=1, max_length=1000, json_schema_extra={"uniqueItems": True})
+
+    @field_validator("ids")
+    @classmethod
+    def unique_ids(cls, value):
+        if len(value) != len(set(value)):
+            raise ValueError("Event IDs must be unique")
+        return value
+
+
+class DeleteEventsResult(Schema):
+    deleted: int
+
+
 class ReadInput(Schema):
     read: bool
 

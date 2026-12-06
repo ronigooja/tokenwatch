@@ -2364,6 +2364,49 @@
         }
       }
     },
+    "/events/delete": {
+      "post": {
+        "summary": "Delete Events",
+        "operationId": "delete_events",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeleteEventsInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeleteEventsResult"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
     "/events/{event_id}/read": {
       "put": {
         "summary": "Mark Event Read",
@@ -3300,6 +3343,41 @@
           "price_check_reason"
         ],
         "title": "CoinOut"
+      },
+      "DeleteEventsInput": {
+        "properties": {
+          "ids": {
+            "items": {
+              "type": "integer",
+              "exclusiveMinimum": 0.0
+            },
+            "type": "array",
+            "maxItems": 1000,
+            "minItems": 1,
+            "uniqueItems": true,
+            "title": "Ids"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "ids"
+        ],
+        "title": "DeleteEventsInput"
+      },
+      "DeleteEventsResult": {
+        "properties": {
+          "deleted": {
+            "type": "integer",
+            "title": "Deleted"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "deleted"
+        ],
+        "title": "DeleteEventsResult"
       },
       "Deployment": {
         "properties": {

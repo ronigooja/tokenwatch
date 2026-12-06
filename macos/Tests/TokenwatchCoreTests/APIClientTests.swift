@@ -41,6 +41,12 @@ private final class StubProtocol: URLProtocol {
                 {"coin_id":"ABC","days":[{"day":"2026-01-02","truncated":true},{"day":"2026-01-03","truncated":false},{"day":"2026-01-04","truncated":false}],"series":{
                 "owner_a":[{"entity_id":"owner_a","entity_name":null,"day":"2026-01-02","balance_unit":5},{"entity_id":"owner_a","entity_name":null,"day":"2026-01-04","balance_unit":7}],"owner+b":[]}}
                 """ : #"{"detail":"Invalid curve request"}"#
+        case ("POST", "/fixture/events/delete"):
+            let payload = bodyObject()
+            let valid = authorized && request.value(forHTTPHeaderField: "Content-Type") == "application/json" &&
+                keys(payload) == ["ids"] && payload?["ids"] as? [Int] == [7, 9]
+            status = valid ? 200 : 422
+            body = valid ? #"{"deleted":2}"# : "{}"
         case ("PUT", "/fixture/events/7/read"):
             let valid = authorized && request.value(forHTTPHeaderField: "Content-Type") == "application/json" &&
                 bodyObject()?["read"] as? Bool == true
@@ -225,6 +231,12 @@ private let snapshotListFixture = #"{"id":42,"created_at":"2026-01-02T03:04:05Z"
 private let snapshotDetailFixture = #"{"id":42,"created_at":"2026-01-02T03:04:05Z","interval":"7d","pricing_ids":null,"truncated":false,"rows":[{"entity_id":"owner_a","entity_name":"Owner A","entity_type":"exchange","balance_unit":5,"balance_usd":null,"prev_balance_unit":null,"prev_balance_usd":null,"token_balances":{"internal_id":"raw-1"}}]}"#
 
 final class APIClientTests: XCTestCase {
+    func testDeleteEvents() async throws {
+        let api = try client()
+        let deleted = try await api.deleteEvents(ids: [7, 9])
+        XCTAssertEqual(deleted, 2)
+    }
+
     func testSnapshotContractRequestsAndDecoding() async throws {
         let api = try client()
         let coins = try await api.snapshotCoins()

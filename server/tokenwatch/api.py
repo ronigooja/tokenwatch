@@ -671,6 +671,12 @@ def create_app(settings=None, upstream=None, *, catalog_transport=None, run_sche
             query = query.where(Event.read_at.is_not(None) if read else Event.read_at.is_(None))
         return db.scalars(query.order_by(Event.id.desc()).offset(offset).limit(limit)).all()
 
+    @app.post("/events/delete", response_model=s.DeleteEventsResult, dependencies=auth, operation_id="delete_events")
+    def delete_events(body: s.DeleteEventsInput, db: DB):
+        db.execute(delete(PushLog).where(PushLog.event_id.in_(body.ids)))
+        result = db.execute(delete(Event).where(Event.id.in_(body.ids)))
+        return {"deleted": result.rowcount}
+
     @app.put("/events/{event_id}/read", response_model=s.EventOut, dependencies=auth)
     def mark_event_read(event_id: int, body: s.ReadInput, db: DB):
         row = find(db, Event, event_id)
