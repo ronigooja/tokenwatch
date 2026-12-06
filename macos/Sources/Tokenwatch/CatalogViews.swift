@@ -19,16 +19,16 @@ struct CatalogRulesView: View {
     @State private var action = ActionState()
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
+        VStack(alignment: .leading, spacing: Metrics.gap) {
+            ToolbarRow(leading: {
                 Picker("Rules", selection: $tab) {
                     ForEach(CatalogTab.allCases) { item in Text(item.rawValue).tag(item) }
                 }.pickerStyle(.segmented).labelsHidden().fixedSize()
-                Spacer()
+            }, trailing: {
                 Button("Delete…", role: .destructive) { confirming = true }.disabled(selection == nil || tab == .chains)
                 Button("Add…") { adding = true }.disabled(tab == .chains)
                 RefreshButton(action: action) { action.run { try await load() } }
-            }.frame(minHeight: 28).disabled(action.busy)
+            }).disabled(action.busy)
             ActionNotice(action: action, showsProgress: false)
             switch tab {
             case .exclusions:
@@ -53,7 +53,7 @@ struct CatalogRulesView: View {
                     }.width(90)
                 }
             }
-        }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        }.pageLayout()
             .navigationTitle("Catalog Rules")
             .task { await action.load { try await load() } }
             .onChange(of: tab) { _, _ in selection = nil }
@@ -116,13 +116,12 @@ private struct CatalogRuleForm: View {
                 TextField("Symbol", text: $detail)
             }
             ActionNotice(action: action)
-            HStack(spacing: 8) {
-                Spacer()
+            ToolbarRow(leading: { EmptyView() }, trailing: {
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
                 Button("Save") { action.run { try await save() } }
                     .keyboardShortcut(.defaultAction)
                     .disabled(key.nonblank == nil || detail.nonblank == nil)
-            }.frame(minHeight: 28)
+            })
         }.formStyle(.grouped).frame(width: 420).disabled(action.busy).interactiveDismissDisabled(action.busy)
     }
 

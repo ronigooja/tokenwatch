@@ -44,7 +44,7 @@ struct MultiPicker: View {
             TextField(title, text: $text)
                 .focused($focused)
                 .textFieldStyle(.roundedBorder)
-                .frame(maxWidth: .infinity, minHeight: 28)
+                .frame(maxWidth: .infinity, minHeight: Metrics.rowHeight)
                 .onSubmit {
                     let exact = candidates.first { $0.id.caseInsensitiveCompare(query) == .orderedSame }
                     add(exact?.id ?? query)

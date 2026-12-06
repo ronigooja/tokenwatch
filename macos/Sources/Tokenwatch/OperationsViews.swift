@@ -83,8 +83,8 @@ struct SubscriptionsView: View {
     private var selected: TokenwatchCore.Subscription? { subscriptions.first(where: { $0.id == selection }) }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
+        VStack(alignment: .leading, spacing: Metrics.gap) {
+            ToolbarRow(leading: {
                 CoinPicker(coins: coins.filter { coin in !subscriptions.contains(where: { $0.coinId == coin.id }) }, selection: $coin)
                 Button("Add Subscription") {
                     let id = coin
@@ -94,9 +94,9 @@ struct SubscriptionsView: View {
                         selection = id
                     }
                 }.disabled(coin.isEmpty)
-                Spacer()
+            }, trailing: {
                 RefreshButton(action: action) { action.run { try await load() } }
-            }.frame(minHeight: 28).disabled(action.busy)
+            }).disabled(action.busy)
             ActionNotice(action: action, showsProgress: false)
             Table(subscriptions, selection: $selection) {
                 TableColumn("Coin") { (row: TokenwatchCore.Subscription) in Text(coinLabel(row.coinId, coins)).help(row.coinId) }
@@ -105,8 +105,7 @@ struct SubscriptionsView: View {
                 TableColumn("Wait") { (row: TokenwatchCore.Subscription) in Text(waiting(row.coinId)).lineLimit(1) }
             }
             if let selected {
-                HStack(spacing: 8) {
-                    Spacer()
+                ToolbarRow(leading: { EmptyView() }, trailing: {
                     Button(selected.enabled ? "Disable" : "Enable") {
                         action.run {
                             let updated = try await client.saveSubscription(selected.id, enabled: !selected.enabled)
@@ -115,7 +114,7 @@ struct SubscriptionsView: View {
                     }
                     Button("Remove…", role: .destructive) { confirming = true }
                     Button("Check Latest Gap Alert") { action.run { try await loadGap(selected.id) } }
-                }.frame(minHeight: 28).disabled(action.busy)
+                }).disabled(action.busy)
                 if checkedGap {
                     if let gap {
                         Text("Latest recorded gap alert: \(gap.createdAt.formatted())").foregroundStyle(.orange)
@@ -126,7 +125,7 @@ struct SubscriptionsView: View {
             }
             Text("Each subscription runs its own transfers job automatically, on any eligible account, at an adaptive rate.")
                 .font(.caption).foregroundStyle(.secondary)
-        }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        }.pageLayout()
             .navigationTitle("Subscriptions")
             .task { await action.load { try await load() } }
             .onChange(of: selection) { _, _ in gap = nil; checkedGap = false }
@@ -191,23 +190,23 @@ struct JobsView: View {
     private var selected: Job? { jobs.first { $0.id == selectedJob } }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
+        VStack(alignment: .leading, spacing: Metrics.gap) {
+            ToolbarRow(leading: {
                 Button("New Job…") { edit = Edit(job: nil) }
                 Button("Edit…") {
                     if let job = jobs.first(where: { $0.id == selectedJob }) { edit = Edit(job: job) }
                 }.disabled(selected == nil || selected?.kind == .transfers)
                 Button("Delete…", role: .destructive) { confirmingJob = true }
                     .disabled(selected == nil || selected?.kind == .transfers)
-                Spacer()
+            }, trailing: {
                 RefreshButton(action: action) { action.run { try await load() } }
-            }.frame(minHeight: 28).disabled(action.busy)
+            }).disabled(action.busy)
             ActionNotice(action: action, showsProgress: false)
             VSplitView {
                 jobsTable.frame(minHeight: 145)
                 exclusionPanel.frame(minHeight: 155)
             }
-        }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        }.pageLayout()
             .navigationTitle("Jobs")
             .task { await action.load { try await load() } }
             .sheet(item: $edit) { record in
@@ -242,15 +241,15 @@ struct JobsView: View {
     }
 
     private var exclusionPanel: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 4) {
             Text("Global Coin Exclusions").font(.headline)
             Text("Coins listed here are skipped by every collector: snapshots and transfers.")
                 .font(.caption).foregroundStyle(.secondary)
-            HStack(spacing: 8) {
+            ToolbarRow(leading: {
                 CoinPicker(coins: coins, selection: $excludeCoin)
                 TextField("Reason", text: $reason)
                     .textFieldStyle(.roundedBorder).frame(maxWidth: .infinity)
-                Spacer()
+            }, trailing: {
                 Button("Remove…", role: .destructive) { confirmingExclusion = true }.disabled(selectedExclusion == nil)
                 Button("Save Exclusion") {
                     guard let reason = reason.nonblank else { return }
@@ -261,12 +260,12 @@ struct JobsView: View {
                         selectedExclusion = id
                     }
                 }.disabled(excludeCoin.isEmpty || reason.nonblank == nil)
-            }.frame(minHeight: 28).disabled(action.busy)
+            }).disabled(action.busy)
             Table(exclusions, selection: $selectedExclusion) {
                 TableColumn("Coin") { (row: Exclusion) in Text(coinLabel(row.coinId, coins)).help(row.coinId) }
                 TableColumn("Reason", value: \.reason)
             }
-        }
+        }.padding(Metrics.gap)
             .confirmationDialog("Remove the selected global exclusion?", isPresented: $confirmingExclusion) {
                 Button("Remove Exclusion", role: .destructive) {
                     guard let id = selectedExclusion else { return }
@@ -317,11 +316,10 @@ private struct JobForm: View {
             TextField(isSnapshotJob ? "Cycle (seconds)" : "Frequency (seconds)", text: $frequency)
             Toggle("Enabled", isOn: $enabled)
             ActionNotice(action: action)
-            HStack(spacing: 8) {
-                Spacer()
+            ToolbarRow(leading: { EmptyView() }, trailing: {
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
                 Button("Save Job") { action.run { try await save() } }.keyboardShortcut(.defaultAction)
-            }.frame(minHeight: 28)
+            })
         }.formStyle(.grouped).frame(width: 420).disabled(action.busy).interactiveDismissDisabled(action.busy)
             .onAppear {
                 guard let job else { return }
