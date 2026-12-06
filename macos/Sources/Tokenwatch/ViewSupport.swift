@@ -52,6 +52,47 @@ struct ActionNotice: View {
     }
 }
 
+enum Layout {
+    static let gap: CGFloat = 8
+    static let rowHeight: CGFloat = 28
+}
+
+@MainActor
+struct ToolbarRow<Leading: View, Trailing: View>: View {
+    let leading: Leading
+    let trailing: Trailing
+
+    init(@ViewBuilder leading: () -> Leading, @ViewBuilder trailing: () -> Trailing) {
+        self.leading = leading()
+        self.trailing = trailing()
+    }
+
+    var body: some View {
+        HStack(spacing: Layout.gap) {
+            leading
+            Spacer(minLength: Layout.gap)
+            trailing
+        }.frame(minHeight: Layout.rowHeight)
+    }
+}
+
+@MainActor
+struct FilterRow<Content: View>: View {
+    let content: Content
+
+    init(@ViewBuilder content: () -> Content) { self.content = content() }
+
+    var body: some View {
+        HStack(spacing: Layout.gap) { content }.frame(minHeight: Layout.rowHeight)
+    }
+}
+
+extension View {
+    func pageLayout() -> some View {
+        frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+}
+
 @MainActor
 struct RefreshButton: View {
     let action: ActionState
