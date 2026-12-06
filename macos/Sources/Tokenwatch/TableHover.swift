@@ -232,9 +232,9 @@ private final class RowHoverTracker: NSObject {
             overlay.removeFromSuperview()
             return
         }
-        overlay.frame = tableView.rect(ofRow: target)
+        overlay.frame = tableView.rect(ofRow: target).insetBy(dx: 4, dy: 1)
         if overlay.superview !== tableView {
-            tableView.addSubview(overlay, positioned: .below, relativeTo: nil)
+            tableView.addSubview(overlay, positioned: .above, relativeTo: nil)
         }
     }
 }
@@ -267,7 +267,7 @@ private final class RowHoverOverlayView: NSView {
 
     private func refreshColor() {
         effectiveAppearance.performAsCurrentDrawingAppearance {
-            layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(0.06).cgColor
+            layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(0.08).cgColor
         }
     }
 }
