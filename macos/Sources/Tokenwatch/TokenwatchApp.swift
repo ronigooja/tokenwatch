@@ -56,6 +56,7 @@ final class AppModel: ObservableObject {
     @Published private(set) var live: [Event] = []
     @Published private(set) var unreadIDs: Set<Int> = []
     @Published private(set) var changedEvents: [Int: Event] = [:]
+    private var deletedEventIDs: Set<Int> = []
     @Published private(set) var problem: String?
     @Published var location: SectionID? = .events
     @Published var eventFocus: EventFocus?
@@ -132,12 +133,25 @@ final class AppModel: ObservableObject {
         guard let client else { return }
         let generation = revision
         let updated = try await client.setRead(event.id, read: event.readAt == nil)
-        guard generation == revision else { return }
+        guard generation == revision, !deletedEventIDs.contains(updated.id) else { return }
         changedEvents[updated.id] = updated
         trackUnread(updated)
         recent = merged(recent, [updated])
         if live.contains(where: { $0.id == updated.id }) { live = merged(live, [updated]) }
         refreshRecent(using: client, generation: generation)
+    }
+
+    func removeEvents(ids: Set<Int>) {
+        deletedEventIDs.formUnion(ids)
+        if deletedEventIDs.count > 5000 {
+            let median = deletedEventIDs.sorted()[deletedEventIDs.count / 2]
+            deletedEventIDs = deletedEventIDs.filter { $0 >= median }
+        }
+        live.removeAll { ids.contains($0.id) }
+        recent.removeAll { ids.contains($0.id) }
+        unreadIDs.subtract(ids)
+        for id in ids { changedEvents.removeValue(forKey: id) }
+        if let focus = eventFocus, ids.contains(focus.id) { eventFocus = nil }
     }
 
     private func makeClient(address: String, token: String) throws -> APIClient {
@@ -155,6 +169,7 @@ final class AppModel: ObservableObject {
         live = []
         unreadIDs = []
         changedEvents = [:]
+        deletedEventIDs = []
         receivedThrough = nil
         eventFocus = nil
         problem = nil
@@ -200,10 +215,12 @@ final class AppModel: ObservableObject {
                 async let unreadEvents = client.events(unreadFilter)
                 let (events, unread) = try await (recentEvents, unreadEvents)
                 guard !Task.isCancelled, let self, self.revision == generation else { return }
-                let current = events.map { self.changedEvents[$0.id] ?? $0 }
+                let current = events.filter { !self.deletedEventIDs.contains($0.id) }
+                    .map { self.changedEvents[$0.id] ?? $0 }
                 self.recent = self.merged(self.live, current)
-                var unreadByID = Set(unread.compactMap { event in
-                    (self.changedEvents[event.id] ?? event).readAt == nil ? event.id : nil
+                var unreadByID = Set(unread.compactMap { event -> Int? in
+                    guard !self.deletedEventIDs.contains(event.id) else { return nil }
+                    return (self.changedEvents[event.id] ?? event).readAt == nil ? event.id : nil
                 })
                 let newestFetchedID = unread.first?.id
                 for event in self.live where newestFetchedID.map({ event.id > $0 }) ?? true {
@@ -231,7 +248,7 @@ final class AppModel: ObservableObject {
     }
 
     private func receive(_ event: Event, generation: UUID) {
-        guard revision == generation else { return }
+        guard revision == generation, !deletedEventIDs.contains(event.id) else { return }
         let isNew = receivedThrough.map { event.id > $0 } ?? true
         receivedThrough = max(receivedThrough ?? event.id, event.id)
         let current = changedEvents[event.id] ?? event

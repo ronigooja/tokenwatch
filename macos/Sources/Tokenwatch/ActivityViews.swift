@@ -14,7 +14,6 @@ struct EventsView: View {
     @State private var rows: [Event] = []
     @State private var coins: [Coin] = []
     @State private var selection: Set<Int> = []
-    @State private var deletedIDs: Set<Int> = []
     @State private var confirming = false
     @State private var action = ActionState()
 
@@ -26,7 +25,7 @@ struct EventsView: View {
         }
         for event in rows { values[event.id] = event }
         return values.values.map { model.changedEvents[$0.id] ?? $0 }
-            .filter { !deletedIDs.contains($0.id) && applied.matches($0) }.sorted { $0.id > $1.id }
+            .filter { applied.matches($0) }.sorted { $0.id > $1.id }
     }
 
     private var kinds: [String] {
@@ -89,9 +88,10 @@ struct EventsView: View {
                 let ids = selection
                 action.run {
                     _ = try await client.deleteEvents(ids: Array(ids))
-                    deletedIDs.formUnion(ids)
+                    model.removeEvents(ids: ids)
                     rows.removeAll { ids.contains($0.id) }
                     selection = []
+                    try await load(applied)
                 }
             }
         }
