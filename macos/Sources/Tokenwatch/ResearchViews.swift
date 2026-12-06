@@ -104,8 +104,8 @@ struct SnapshotCurvesView: View {
     @State private var curve: SnapshotCurve?
     @State private var hasSnapshot = false
     @State private var loaded = false
-    @State private var initialAction = ActionState()
-    @State private var curveAction = ActionState()
+    let initialAction: ActionState
+    @Binding var curveAction: ActionState
     private let utc = TimeZone(secondsFromGMT: 0) ?? .current
     private let colors: [Color] = [.blue, .orange, .green, .purple, .pink, .teal, .red, .indigo, .brown, .cyan]
 
@@ -161,12 +161,12 @@ struct SnapshotCurvesView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            SnapshotStatusLine(action: initialAction)
+            SnapshotStatusLine(action: initialAction, showsProgress: false)
             if loaded && !hasSnapshot {
                 Text("No snapshots.").foregroundStyle(.secondary)
             } else if loaded {
                 VStack(alignment: .leading, spacing: 8) {
-                    SnapshotStatusLine(action: curveAction)
+                    SnapshotStatusLine(action: curveAction, showsProgress: false)
                     if let curve, points.isEmpty && !curveAction.busy {
                         Text("No data in range.").foregroundStyle(.secondary)
                     } else if curve != nil {
@@ -174,15 +174,13 @@ struct SnapshotCurvesView: View {
                         let ids = legendOrder(allPoints.map(\.point))
                         let names = Dictionary(allPoints.map { ($0.point.entityId, $0.label) }, uniquingKeysWith: { first, _ in first })
                         let range = ids.indices.map { colors[$0 % colors.count] }
-                        ScrollView(.vertical) {
-                            LegendFlow {
-                                ForEach(Array(ids.enumerated()), id: \.element) { index, id in
-                                    CurveLegendItem(name: names[id] ?? id, color: range[index], visible: !hidden.contains(id)) {
-                                        if hidden.contains(id) { hidden.remove(id) } else { hidden.insert(id) }
-                                    }
+                        LegendFlow {
+                            ForEach(Array(ids.enumerated()), id: \.element) { index, id in
+                                CurveLegendItem(name: names[id] ?? id, color: range[index], visible: !hidden.contains(id)) {
+                                    if hidden.contains(id) { hidden.remove(id) } else { hidden.insert(id) }
                                 }
-                            }.frame(maxWidth: .infinity, alignment: .leading)
-                        }.frame(maxHeight: 100)
+                            }
+                        }.frame(maxWidth: .infinity, alignment: .leading).fixedSize(horizontal: false, vertical: true)
                         if ids.allSatisfy({ hidden.contains($0) }) {
                             Text("No entities shown.").foregroundStyle(.secondary)
                         }
@@ -248,6 +246,7 @@ struct SnapshotCurvesView: View {
                             }
                         }
                         .environment(\.timeZone, utc)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                         if let curve {
                             let days = curve.days.filter(\.truncated).map(\.day)
                             if !days.isEmpty {
