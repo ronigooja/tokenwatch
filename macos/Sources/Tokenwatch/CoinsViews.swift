@@ -35,14 +35,15 @@ struct CoinsView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack {
+            HStack(spacing: 8) {
                 Picker("Status", selection: $status) {
                     Text("All (\(coins.count))").tag(nil as CoinStatus?)
                     ForEach(statusOptions, id: \.self) { item in
                         Text("\(item.label) (\(count(item)))").tag(Optional(item))
                     }
                 }.fixedSize()
-                TextField("Search symbol or ID", text: $search).frame(maxWidth: 260)
+                TextField("Search symbol or ID", text: $search)
+                    .textFieldStyle(.roundedBorder).frame(maxWidth: .infinity)
                 Spacer()
                 RefreshButton(action: action) { action.run { try await load() } }
             }.frame(minHeight: 28).disabled(action.busy)
@@ -88,7 +89,7 @@ struct CoinsView: View {
 
     private func detail(_ coin: Coin) -> some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 4) {
                 Text(coin.symbol).font(.headline)
                 Text(coin.id).font(.caption.monospaced()).textSelection(.enabled)
                 LabeledContent("Status", value: coin.status.label)
@@ -104,18 +105,19 @@ struct CoinsView: View {
                 }
                 Divider()
                 ActionNotice(action: mappingLookup)
-                HStack {
-                    Button("Set Arkham coin number…") { settingMapping = true }
+                HStack(spacing: 8) {
+                    Spacer()
                     if mapping != nil {
                         Button("Clear") { action.run { try await clearMapping(coin.id) } }
                     }
-                }.disabled(action.busy)
+                    Button("Set Arkham coin number…") { settingMapping = true }
+                }.frame(minHeight: 28).disabled(action.busy)
                 if manualExclusions.contains(coin.id) {
                     Button("Include") { action.run { try await include(coin.id) } }.disabled(action.busy)
                 } else if coin.status != .excluded {
                     Button("Exclude…") { excluding = true }.disabled(action.busy)
                 }
-            }.padding(10)
+            }.padding(8)
         }
     }
 
@@ -155,10 +157,11 @@ private struct MappingForm: View {
             Text(coin.symbol)
             TextField("Arkham coin number", text: $pricingID)
             ActionNotice(action: action)
-            HStack {
-                Button("Cancel") { dismiss() }
-                Button("Save") { action.run { try await save() } }.disabled(pricingID.nonblank == nil)
-            }
+            HStack(spacing: 8) {
+                Spacer()
+                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Save") { action.run { try await save() } }.keyboardShortcut(.defaultAction).disabled(pricingID.nonblank == nil)
+            }.frame(minHeight: 28)
         }.formStyle(.grouped).frame(width: 420).disabled(action.busy).interactiveDismissDisabled(action.busy)
             .onAppear { pricingID = current ?? "" }
     }
@@ -183,10 +186,11 @@ private struct ExclusionForm: View {
             Text(coin.symbol)
             TextField("Reason", text: $reason)
             ActionNotice(action: action)
-            HStack {
-                Button("Cancel") { dismiss() }
-                Button("Exclude") { action.run { try await save() } }.disabled(reason.nonblank == nil)
-            }
+            HStack(spacing: 8) {
+                Spacer()
+                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Exclude") { action.run { try await save() } }.keyboardShortcut(.defaultAction).disabled(reason.nonblank == nil)
+            }.frame(minHeight: 28)
         }.formStyle(.grouped).frame(width: 420).disabled(action.busy).interactiveDismissDisabled(action.busy)
     }
 

@@ -14,7 +14,7 @@ struct RulesView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack {
+            HStack(spacing: 8) {
                 Button("New Rule…") { edit = Edit(rule: nil) }
                 Button("Edit…") {
                     if let rule = rules.first(where: { $0.id == selection }) { edit = Edit(rule: rule) }
@@ -112,11 +112,13 @@ private struct RuleForm: View {
                 TextField("Merge window (seconds)", text: $merge)
             }
             ActionNotice(action: action)
-            HStack {
-                Button("Cancel") { dismiss() }
+            HStack(spacing: 8) {
+                Spacer()
+                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
                 Button("Save Rule") { action.run { try await save() } }
+                    .keyboardShortcut(.defaultAction)
                     .disabled(name.nonblank == nil || source == nil || level == nil)
-            }
+            }.frame(minHeight: 28)
         }.formStyle(.grouped).frame(width: 490, height: 635)
             .disabled(action.busy).interactiveDismissDisabled(action.busy)
             .defaultFocus($nameFocused, true)

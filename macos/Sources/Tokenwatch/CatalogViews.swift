@@ -20,13 +20,13 @@ struct CatalogRulesView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack {
+            HStack(spacing: 8) {
                 Picker("Rules", selection: $tab) {
                     ForEach(CatalogTab.allCases) { item in Text(item.rawValue).tag(item) }
                 }.pickerStyle(.segmented).labelsHidden().fixedSize()
                 Spacer()
-                Button("Add…") { adding = true }.disabled(tab == .chains)
                 Button("Delete…", role: .destructive) { confirming = true }.disabled(selection == nil || tab == .chains)
+                Button("Add…") { adding = true }.disabled(tab == .chains)
                 RefreshButton(action: action) { action.run { try await load() } }
             }.frame(minHeight: 28).disabled(action.busy)
             ActionNotice(action: action, showsProgress: false)
@@ -116,11 +116,13 @@ private struct CatalogRuleForm: View {
                 TextField("Symbol", text: $detail)
             }
             ActionNotice(action: action)
-            HStack {
-                Button("Cancel") { dismiss() }
+            HStack(spacing: 8) {
+                Spacer()
+                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
                 Button("Save") { action.run { try await save() } }
+                    .keyboardShortcut(.defaultAction)
                     .disabled(key.nonblank == nil || detail.nonblank == nil)
-            }
+            }.frame(minHeight: 28)
         }.formStyle(.grouped).frame(width: 420).disabled(action.busy).interactiveDismissDisabled(action.busy)
     }
 

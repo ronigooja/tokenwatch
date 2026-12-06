@@ -19,7 +19,8 @@ struct SnapshotsView: View {
                         .keyboardShortcut(.cancelAction)
                     Text(coin.symbol).font(.headline).lineLimit(1)
                 } else {
-                    TextField("Search symbol", text: $query).frame(maxWidth: 260, alignment: .leading)
+                    TextField("Search symbol", text: $query).textFieldStyle(.roundedBorder)
+                        .frame(maxWidth: 260, alignment: .leading)
                 }
                 Spacer()
                 RefreshButton(action: indexAction) { refreshCount += 1 }
@@ -183,14 +184,16 @@ struct SnapshotStatusLine: View {
     var showsProgress = true
 
     var body: some View {
-        HStack(spacing: 6) {
-            ProgressView().controlSize(.small).opacity(action.busy && showsProgress ? 1 : 0)
-            if let error = action.error {
-                Text(error).foregroundStyle(.red).lineLimit(1).truncationMode(.tail)
-                    .help(error).textSelection(.enabled)
+        if showsProgress || action.error != nil {
+            HStack(spacing: 8) {
+                if showsProgress { ProgressView().controlSize(.small).opacity(action.busy ? 1 : 0) }
+                if let error = action.error {
+                    Text(error).foregroundStyle(.red).lineLimit(1).truncationMode(.tail)
+                        .help(error).textSelection(.enabled)
+                }
+                Spacer(minLength: 0)
             }
-            Spacer(minLength: 0)
+            .frame(height: 20, alignment: .leading)
         }
-        .frame(height: 20, alignment: .leading)
     }
 }

@@ -29,7 +29,8 @@ struct CoinPicker: View {
     var body: some View {
         TextField("Coin symbol or ID", text: $text)
             .focused($focused)
-            .frame(minWidth: 220, maxWidth: 320)
+            .textFieldStyle(.roundedBorder)
+            .frame(minWidth: 220, maxWidth: .infinity)
             .onChange(of: text) { _, value in
                 selection = resolve(value)
                 suggesting = focused && !value.isEmpty && selection.isEmpty
@@ -83,7 +84,7 @@ struct SubscriptionsView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack {
+            HStack(spacing: 8) {
                 CoinPicker(coins: coins.filter { coin in !subscriptions.contains(where: { $0.coinId == coin.id }) }, selection: $coin)
                 Button("Add Subscription") {
                     let id = coin
@@ -104,7 +105,8 @@ struct SubscriptionsView: View {
                 TableColumn("Wait") { (row: TokenwatchCore.Subscription) in Text(waiting(row.coinId)).lineLimit(1) }
             }
             if let selected {
-                HStack {
+                HStack(spacing: 8) {
+                    Spacer()
                     Button(selected.enabled ? "Disable" : "Enable") {
                         action.run {
                             let updated = try await client.saveSubscription(selected.id, enabled: !selected.enabled)
@@ -113,7 +115,7 @@ struct SubscriptionsView: View {
                     }
                     Button("Remove…", role: .destructive) { confirming = true }
                     Button("Check Latest Gap Alert") { action.run { try await loadGap(selected.id) } }
-                }.disabled(action.busy)
+                }.frame(minHeight: 28).disabled(action.busy)
                 if checkedGap {
                     if let gap {
                         Text("Latest recorded gap alert: \(gap.createdAt.formatted())").foregroundStyle(.orange)
@@ -189,8 +191,8 @@ struct JobsView: View {
     private var selected: Job? { jobs.first { $0.id == selectedJob } }
 
     var body: some View {
-        VStack(alignment: .leading) {
-            HStack {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
                 Button("New Job…") { edit = Edit(job: nil) }
                 Button("Edit…") {
                     if let job = jobs.first(where: { $0.id == selectedJob }) { edit = Edit(job: job) }
@@ -240,13 +242,16 @@ struct JobsView: View {
     }
 
     private var exclusionPanel: some View {
-        VStack(alignment: .leading) {
+        VStack(alignment: .leading, spacing: 8) {
             Text("Global Coin Exclusions").font(.headline)
             Text("Coins listed here are skipped by every collector: snapshots and transfers.")
                 .font(.caption).foregroundStyle(.secondary)
-            HStack {
+            HStack(spacing: 8) {
                 CoinPicker(coins: coins, selection: $excludeCoin)
                 TextField("Reason", text: $reason)
+                    .textFieldStyle(.roundedBorder).frame(maxWidth: .infinity)
+                Spacer()
+                Button("Remove…", role: .destructive) { confirmingExclusion = true }.disabled(selectedExclusion == nil)
                 Button("Save Exclusion") {
                     guard let reason = reason.nonblank else { return }
                     let id = excludeCoin
@@ -256,8 +261,7 @@ struct JobsView: View {
                         selectedExclusion = id
                     }
                 }.disabled(excludeCoin.isEmpty || reason.nonblank == nil)
-                Button("Remove…", role: .destructive) { confirmingExclusion = true }.disabled(selectedExclusion == nil)
-            }.disabled(action.busy)
+            }.frame(minHeight: 28).disabled(action.busy)
             Table(exclusions, selection: $selectedExclusion) {
                 TableColumn("Coin") { (row: Exclusion) in Text(coinLabel(row.coinId, coins)).help(row.coinId) }
                 TableColumn("Reason", value: \.reason)
@@ -313,10 +317,11 @@ private struct JobForm: View {
             TextField(isSnapshotJob ? "Cycle (seconds)" : "Frequency (seconds)", text: $frequency)
             Toggle("Enabled", isOn: $enabled)
             ActionNotice(action: action)
-            HStack {
-                Button("Cancel") { dismiss() }
-                Button("Save Job") { action.run { try await save() } }
-            }
+            HStack(spacing: 8) {
+                Spacer()
+                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Save Job") { action.run { try await save() } }.keyboardShortcut(.defaultAction)
+            }.frame(minHeight: 28)
         }.formStyle(.grouped).frame(width: 420).disabled(action.busy).interactiveDismissDisabled(action.busy)
             .onAppear {
                 guard let job else { return }
