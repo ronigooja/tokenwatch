@@ -30,8 +30,10 @@ struct AccountsView: View {
                 RefreshButton(action: action) { action.run { try await load() } }
             }.frame(minHeight: 28).disabled(action.busy)
             ActionNotice(action: action, showsProgress: false)
-            Label("Login required: \(signedOut.map(\.label).joined(separator: ", "))", systemImage: "exclamationmark.octagon.fill")
-                .font(.headline).foregroundStyle(.red).lineLimit(1).opacity(signedOut.isEmpty ? 0 : 1)
+            if !signedOut.isEmpty {
+                Label("Login required: \(signedOut.map(\.label).joined(separator: ", "))", systemImage: "exclamationmark.octagon.fill")
+                    .font(.headline).foregroundStyle(.red).lineLimit(1)
+            }
             Table(accounts, selection: $selection) {
                 TableColumn("Account") { (account: Account) in Text(account.label) }
                     .width(min: 180, ideal: 260)
