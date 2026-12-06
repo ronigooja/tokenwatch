@@ -38,11 +38,13 @@ struct MultiPicker: View {
                     Button { values.removeAll { $0 == value } } label: {
                         Image(systemName: "xmark.circle.fill")
                     }.buttonStyle(.plain).help("Remove \(value)")
-                }.padding(.horizontal, 8).padding(.vertical, 3)
+                }.padding(.horizontal, 6).padding(.vertical, 2)
                     .background(.quaternary, in: Capsule())
             }
             TextField(title, text: $text)
                 .focused($focused)
+                .textFieldStyle(.roundedBorder)
+                .frame(maxWidth: .infinity, minHeight: 28)
                 .onSubmit {
                     let exact = candidates.first { $0.id.caseInsensitiveCompare(query) == .orderedSame }
                     add(exact?.id ?? query)
