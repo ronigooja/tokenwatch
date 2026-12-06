@@ -317,9 +317,13 @@ struct TokenwatchApp: App {
         MenuBarExtra {
             MenuView(model: model)
         } label: {
-            Label(model.unreadLabel, systemImage: model.unreadIDs.isEmpty ? "bell" : "bell.badge")
-                .labelStyle(.titleAndIcon)
-                .accessibilityLabel("Tokenwatch: \(model.unreadLabel) unread")
+            Label {
+                Text(model.unreadLabel)
+            } icon: {
+                Image(nsImage: model.unreadIDs.isEmpty ? MenuBarIcon.normal : MenuBarIcon.unread)
+            }
+            .labelStyle(.titleAndIcon)
+            .accessibilityLabel("Tokenwatch: \(model.unreadLabel) unread")
         }
         .menuBarExtraStyle(.window)
     }
