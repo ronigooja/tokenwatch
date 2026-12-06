@@ -168,10 +168,6 @@ struct TransfersView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Spacer()
-                RefreshButton(action: action) { action.run { try await load(applied) } }
-            }.frame(minHeight: 28).disabled(action.busy)
             ActionNotice(action: action, showsProgress: false)
             HStack {
                 CoinPicker(coins: coins, selection: $coin)
@@ -195,6 +191,7 @@ struct TransfersView: View {
                 DateBound(title: "Through", date: $draft.end)
                 Spacer()
                 Button("Apply Filters") { action.run { try await apply() } }
+                RefreshButton(action: action) { action.run { try await load(applied) } }
             }
             .frame(minHeight: 28).disabled(action.busy)
             transferTable

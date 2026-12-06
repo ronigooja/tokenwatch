@@ -41,12 +41,14 @@ struct ActionNotice: View {
     let action: ActionState
     var showsProgress = true
     var body: some View {
-        HStack(spacing: 6) {
-            if showsProgress { ProgressView().controlSize(.small).frame(width: 16, height: 16).opacity(action.busy ? 1 : 0) }
-            if let error = action.error {
-                Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.red).textSelection(.enabled)
-            }
-        }.frame(maxWidth: .infinity, minHeight: 20, alignment: .leading)
+        if showsProgress || action.error != nil {
+            HStack(spacing: 6) {
+                if showsProgress { ProgressView().controlSize(.small).frame(width: 16, height: 16).opacity(action.busy ? 1 : 0) }
+                if let error = action.error {
+                    Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.red).textSelection(.enabled)
+                }
+            }.frame(maxWidth: .infinity, alignment: .leading)
+        }
     }
 }
 
