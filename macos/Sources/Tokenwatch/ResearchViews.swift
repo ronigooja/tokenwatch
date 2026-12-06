@@ -121,7 +121,6 @@ struct SnapshotCurvesView: View {
         return points.min { abs($0.date.timeIntervalSince(date)) < abs($1.date.timeIntervalSince(date)) }?.point.day
     }
 
-    /// One line per entity that has a point on `day`, in legend order with the legend color.
     private func hoverLines(day: String, shown: [ChartPoint], ids: [String], range: [Color]) -> [HoverCard.Line] {
         let today = Dictionary(shown.filter { $0.point.day == day }.map { ($0.point.entityId, $0) },
                                uniquingKeysWith: { first, _ in first })
@@ -263,6 +262,7 @@ struct SnapshotCurvesView: View {
                 }.padding(.bottom, 16).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .task {
             guard !loaded else { return }
             await initialAction.load {

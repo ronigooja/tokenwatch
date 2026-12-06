@@ -23,13 +23,13 @@ struct AccountsView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading) {
+        VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text("Upstream Accounts").font(.headline)
                 Spacer()
                 Button("Add Account") { adding = true }
                 RefreshButton(action: action) { action.run { try await load() } }
             }.frame(minHeight: 28).disabled(action.busy)
+            ActionNotice(action: action, showsProgress: false)
             Label("Login required: \(signedOut.map(\.label).joined(separator: ", "))", systemImage: "exclamationmark.octagon.fill")
                 .font(.headline).foregroundStyle(.red).lineLimit(1).opacity(signedOut.isEmpty ? 0 : 1)
             Table(accounts, selection: $selection) {
@@ -59,7 +59,6 @@ struct AccountsView: View {
                 }
             }.frame(minHeight: 28).disabled(action.busy)
             VStack(alignment: .leading) {
-                ActionNotice(action: action, showsProgress: false)
                 if let account = selected {
                     if let event = lastPause[account.id], case .string(let reason)? = event.data["reason"] {
                         Text("Last pause alert: \(reason) · \(event.createdAt.formatted())")
@@ -72,7 +71,8 @@ struct AccountsView: View {
             }
             .font(.caption)
             .frame(height: 60, alignment: .topLeading)
-        }.navigationTitle("Accounts").task { await action.load { try await load() } }
+        }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .navigationTitle("Accounts").task { await action.load { try await load() } }
             .sheet(isPresented: $adding, onDismiss: {
                 loggingIn = pendingLogin
                 pendingLogin = nil

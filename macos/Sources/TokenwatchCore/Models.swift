@@ -52,7 +52,6 @@ public enum RuleDirection: String, Codable, Sendable, CaseIterable {
 public enum JobKind: String, Codable, Sendable, CaseIterable {
     case transfers, coinCatalog = "coin_catalog", snapshots
 
-    /// Kinds the Jobs editor may create.
     public static let editable: [JobKind] = [.coinCatalog]
 }
 public enum RuleSource: String, Codable, Sendable, CaseIterable { case transfer, balanceDiff = "balance_diff" }

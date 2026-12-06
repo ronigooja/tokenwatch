@@ -95,7 +95,6 @@ public enum SnapshotCoinIndex {
     }
 }
 
-/// Typed ordering for one coin's history and entity rows.
 public enum SnapshotSort {
     public static func rows(_ rows: [SnapshotRow], _ sort: SnapshotSortState<SnapshotRowSort>) -> [SnapshotRow] {
         switch sort.field {

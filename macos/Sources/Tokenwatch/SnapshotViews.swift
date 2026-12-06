@@ -72,19 +72,15 @@ private struct ChangeCell: View {
     }
 }
 
-/// Column model shared by the header and every row, so each cell's width is defined once.
 private struct SnapshotColumn<Field: Hashable> {
     let title: String
-    /// Nil marks a column that cannot be sorted.
     let field: Field?
-    /// Nil means the column takes the remaining width.
     let width: CGFloat?
     let alignment: Alignment
 }
 
 private enum SnapshotGrid {
     static let inset: CGFloat = 8
-    /// Sort arrow (8 pt) plus its 4 pt gap.
     static let sortSlot: CGFloat = 12
     static let coinWidth: CGFloat = 120
     static let holdingsWidth: CGFloat = 130
@@ -146,7 +142,6 @@ private struct SnapshotGridHeader<Field: Hashable>: View {
     }
 }
 
-/// Coin row. The whole row, including its padding, is one button.
 @MainActor
 private struct CoinRow: View {
     let coin: SnapshotCoin
@@ -175,7 +170,6 @@ private struct CoinRow: View {
     }
 }
 
-/// Row hover highlight. Applied to the whole row, so the highlight covers its padding too.
 private struct RowHover: ViewModifier {
     @State private var hovering = false
 

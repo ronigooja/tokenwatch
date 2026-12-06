@@ -84,7 +84,7 @@ struct SubscriptionsView: View {
     private var selected: TokenwatchCore.Subscription? { subscriptions.first(where: { $0.id == selection }) }
 
     var body: some View {
-        VStack(alignment: .leading) {
+        VStack(alignment: .leading, spacing: 8) {
             HStack {
                 CoinPicker(coins: coins.filter { coin in !subscriptions.contains(where: { $0.coinId == coin.id }) }, selection: $coin)
                 Button("Add Subscription") {
@@ -126,7 +126,8 @@ struct SubscriptionsView: View {
             }
             Text("Each subscription runs its own transfers job automatically, on any eligible account, at an adaptive rate.")
                 .font(.caption).foregroundStyle(.secondary)
-        }.navigationTitle("Subscriptions")
+        }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .navigationTitle("Subscriptions")
             .task { await action.load { try await load() } }
             .onChange(of: selection) { _, _ in gap = nil; checkedGap = false }
             .confirmationDialog("Remove this subscription?", isPresented: $confirming) {
@@ -206,7 +207,8 @@ struct JobsView: View {
                 jobsTable.frame(minHeight: 145)
                 exclusionPanel.frame(minHeight: 155)
             }
-        }.navigationTitle("Jobs")
+        }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .navigationTitle("Jobs")
             .task { await action.load { try await load() } }
             .sheet(item: $edit) { record in
                 JobForm(client: client, job: record.job, accounts: accounts) { job in
@@ -262,7 +264,7 @@ struct JobsView: View {
                 TableColumn("Coin") { (row: Exclusion) in Text(coinLabel(row.coinId, coins)).help(row.coinId) }
                 TableColumn("Reason", value: \.reason)
             }
-        }.padding(.top, 6)
+        }
             .confirmationDialog("Remove the selected global exclusion?", isPresented: $confirmingExclusion) {
                 Button("Remove Exclusion", role: .destructive) {
                     guard let id = selectedExclusion else { return }

@@ -19,7 +19,7 @@ struct CatalogRulesView: View {
     @State private var action = ActionState()
 
     var body: some View {
-        VStack(alignment: .leading) {
+        VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Picker("Rules", selection: $tab) {
                     ForEach(CatalogTab.allCases) { item in Text(item.rawValue).tag(item) }
@@ -53,7 +53,8 @@ struct CatalogRulesView: View {
                     }.width(90)
                 }
             }
-        }.navigationTitle("Catalog Rules")
+        }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .navigationTitle("Catalog Rules")
             .task { await action.load { try await load() } }
             .onChange(of: tab) { _, _ in selection = nil }
             .sheet(isPresented: $adding) {

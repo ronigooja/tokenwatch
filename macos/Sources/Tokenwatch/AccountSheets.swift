@@ -107,7 +107,7 @@ struct LoginSheet: View {
     @State private var started = false
     @State private var startRequest: Task<AccountLogin, Error>?
     @State private var resolved = false  // Done or dismissal has claimed the login; only one may finalize or cancel it
-    @State private var gone = false      // the sheet has disappeared
+    @State private var gone = false
     @State private var note: String?
     @State private var action = ActionState()
 

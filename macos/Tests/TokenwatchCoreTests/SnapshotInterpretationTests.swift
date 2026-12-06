@@ -43,7 +43,6 @@ final class SnapshotInterpretationTests: XCTestCase {
         }
     }
 
-    // MARK: Coin index
 
     func testIndexFiltersBySymbolOnlyAndSortsStably() {
         let coins = [
@@ -96,7 +95,6 @@ final class SnapshotInterpretationTests: XCTestCase {
         XCTAssertEqual(state.selecting(.change1d), SnapshotSortState(field: .change1d, ascending: true))
     }
 
-    // MARK: Entity rows
 
     func testRowUnitsAndUSDMissingValuesSortLastAndAreNotZero() {
         let rows = [

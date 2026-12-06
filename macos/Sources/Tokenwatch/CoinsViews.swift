@@ -34,7 +34,7 @@ struct CoinsView: View {
     private func count(_ value: CoinStatus) -> Int { coins.filter { $0.status == value }.count }
 
     var body: some View {
-        VStack(alignment: .leading) {
+        VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Picker("Status", selection: $status) {
                     Text("All (\(coins.count))").tag(nil as CoinStatus?)
@@ -59,7 +59,8 @@ struct CoinsView: View {
                     detail(coin).frame(minWidth: 240, idealWidth: 280)
                 }
             }
-        }.navigationTitle("Coins")
+        }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .navigationTitle("Coins")
             .task { await action.load { try await load() } }
             .task(id: selection) {
                 mapping = nil

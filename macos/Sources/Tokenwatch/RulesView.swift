@@ -13,7 +13,7 @@ struct RulesView: View {
     @State private var action = ActionState()
 
     var body: some View {
-        VStack(alignment: .leading) {
+        VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Button("New Rule…") { edit = Edit(rule: nil) }
                 Button("Edit…") {
@@ -32,7 +32,8 @@ struct RulesView: View {
                 TableColumn("Push") { (rule: Rule) in Text(rule.push ? "Yes" : "No") }
                 TableColumn("Cooldown (s)") { (rule: Rule) in Text(number(rule.cooldownSeconds)) }
             }
-        }.navigationTitle("Rules")
+        }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .navigationTitle("Rules")
             .task { await action.load { rules = try await client.rules() } }
             .sheet(item: $edit) { record in
                 RuleForm(client: client, rule: record.rule) { rule in
