@@ -22,6 +22,8 @@ Python server on a Linux host; SwiftUI macOS client. Upstream data is documented
 
 Scheduler → browser pool → collectors → store → rule engine → events → API/WebSocket → client.
 
+Authenticated `POST /events/delete` deletes up to 1000 uniquely identified events and their push logs, returning the number deleted; unknown IDs are ignored.
+
 ## Transfer rules
 
 Authenticated `POST /rules` and `PUT /rules/{resource_id}` accept `min_usd_exclusive` (USD must be strictly greater), `to_labels_include`, `from_entities_exclude`, `from_labels_exclude`, and `transfer_after_unix` under `conditions`. Labels and sender entity IDs use exact, case-sensitive matching. Missing recipient labels do not match a label inclusion; missing sender labels or entity IDs do not trigger an exclusion. An unattributed sender may still belong to an excluded entity. [Arkham field mapping](arkham-upstream.md#transfer-fields-used) applies at collection time; labels are included in matching event data, not stored in transfer history.

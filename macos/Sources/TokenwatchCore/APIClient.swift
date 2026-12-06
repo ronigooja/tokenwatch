@@ -232,6 +232,14 @@ public struct APIClient: Sendable {
         try await decode(request(["events"], query: filter.queryItems))
     }
 
+    private struct DeleteEventsInput: Encodable { let ids: [Int] }
+    private struct DeleteEventsResult: Decodable { let deleted: Int }
+
+    public func deleteEvents(ids: [Int]) async throws -> Int {
+        let result: DeleteEventsResult = try await decode(request(["events", "delete"], method: "POST", body: DeleteEventsInput(ids: ids)))
+        return result.deleted
+    }
+
     private struct ReadInput: Encodable { let read: Bool }
 
     public func setRead(_ id: Int, read: Bool) async throws -> Event {

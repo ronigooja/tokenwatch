@@ -597,6 +597,24 @@ def test_api_crud_filters_and_socket(settings):
             assert db.scalar(select(PushLog.event_id)) == event["id"]
 
 
+def test_delete_events(settings):
+    app = create_app(settings, FakeUpstream(), catalog_transport=httpx.MockTransport(lambda request: httpx.Response(500)), run_scheduler=False)
+    with TestClient(app, headers={"Authorization": "Bearer test-token"}) as client:
+        with app.state.store.begin() as db:
+            db.add_all([Event(id=i, dedupe_key=f"event-{i}", kind="test", level="normal", push=True, data={})
+                        for i in (1, 2, 3)])
+            db.flush()
+            db.add_all([PushLog(event_id=i) for i in (1, 2, 3)])
+        for ids in ([], list(range(1, 1002)), [1, 1], [0], [True], ["1"]):
+            assert client.post("/events/delete", json={"ids": ids}).status_code == 422
+        assert client.post("/events/delete", json={"ids": [1, 2, 999]}).json() == {"deleted": 2}
+        assert client.post("/events/delete", json={"ids": [999]}).json() == {"deleted": 0}
+        assert [row["id"] for row in client.get("/events").json()] == [3]
+        with app.state.store() as db:
+            assert db.scalars(select(PushLog.event_id)).all() == [3]
+        assert client.post("/events/delete", json={"ids": [3]}, headers={"Authorization": ""}).status_code == 401
+
+
 def test_openapi_matches_export():
     assert json.loads((Path(__file__).parents[1] / "openapi.json").read_text()) == create_app().openapi()
 
