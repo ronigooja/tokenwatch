@@ -23,12 +23,14 @@ struct AccountsView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
-                Spacer()
+        VStack(alignment: .leading, spacing: Metrics.gap) {
+            ToolbarRow(leading: {
+                EmptyView()
+            }, trailing: {
                 Button("Add Account") { adding = true }
                 RefreshButton(action: action) { action.run { try await load() } }
-            }.frame(minHeight: 28).disabled(action.busy)
+            })
+            .disabled(action.busy)
             ActionNotice(action: action, showsProgress: false)
             if !signedOut.isEmpty {
                 Label("Login required: \(signedOut.map(\.label).joined(separator: ", "))", systemImage: "exclamationmark.octagon.fill")
@@ -50,8 +52,9 @@ struct AccountsView: View {
                 TableColumn("Failures") { (account: Account) in Text(String(account.failures)) }
                     .width(min: 60, ideal: 70, max: 90)
             }
-            HStack(spacing: 8) {
-                Spacer()
+            ToolbarRow(leading: {
+                EmptyView()
+            }, trailing: {
                 if let account = selected {
                     Button("Log In") { loggingIn = LoginRequest(account: account, page: .login) }
                     Button("Register") { loggingIn = LoginRequest(account: account, page: .register) }
@@ -60,8 +63,9 @@ struct AccountsView: View {
                     Button(account.status == .paused ? "Resume" : "Pause") { action.run { try await setPaused(account) } }
                     Button("Delete…", role: .destructive) { confirmingDelete = true }.disabled(account.managed != true)
                 }
-            }.frame(minHeight: 28).disabled(action.busy)
-            VStack(alignment: .leading, spacing: 8) {
+            })
+            .disabled(action.busy)
+            VStack(alignment: .leading, spacing: Metrics.gap) {
                 if let account = selected {
                     if let event = lastPause[account.id], case .string(let reason)? = event.data["reason"] {
                         Text("Last pause alert: \(reason) · \(event.createdAt.formatted())")
@@ -74,7 +78,7 @@ struct AccountsView: View {
             }
             .font(.caption)
             .frame(height: 60, alignment: .topLeading)
-        }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        }.pageLayout()
             .navigationTitle("Accounts").task { await action.load { try await load() } }
             .sheet(isPresented: $adding, onDismiss: {
                 loggingIn = pendingLogin

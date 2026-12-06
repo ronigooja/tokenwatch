@@ -34,8 +34,8 @@ struct EventsView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
+        VStack(alignment: .leading, spacing: Metrics.gap) {
+            FilterRow {
                 CoinPicker(coins: coins, selection: $coin)
                 Picker("Level", selection: $draft.level) {
                     Text("All").tag(nil as Level?)
@@ -44,15 +44,14 @@ struct EventsView: View {
                 SuggestionField(title: "Event type", candidates: kinds, text: $kind).frame(maxWidth: .infinity)
                 TextField("Min USD", text: $minUSD).textFieldStyle(.roundedBorder).frame(maxWidth: .infinity)
                 TextField("Max USD", text: $maxUSD).textFieldStyle(.roundedBorder).frame(maxWidth: .infinity)
-            }.frame(minHeight: 28)
-            HStack(spacing: 8) {
+            }
+            ToolbarRow(leading: {
                 DateBound(title: "From", date: $draft.start)
                 DateBound(title: "Through", date: $draft.end)
-                Spacer()
+            }, trailing: {
                 Button("Apply Filters") { action.run { try await apply(offset: 0) } }
                 RefreshButton(action: action) { action.run { try await load(applied) } }
-            }
-            .frame(minHeight: 28)
+            })
             .disabled(action.busy)
             ActionNotice(action: action, showsProgress: false)
             HSplitView {
@@ -68,7 +67,7 @@ struct EventsView: View {
                     details(event).frame(minWidth: 220, idealWidth: 260)
                 }
             }
-            HStack(spacing: 8) {
+            ToolbarRow(leading: {
                 Pager(page: applied.page, count: rows.count, busy: action.busy) { offset in
                     action.run {
                         var filter = applied
@@ -77,11 +76,11 @@ struct EventsView: View {
                         selection = []
                     }
                 }
-                Spacer()
+            }, trailing: {
                 Button("Select All") { selection = Set(events.map(\.id)) }.disabled(events.isEmpty || action.busy)
                 Button("Delete…", role: .destructive) { confirming = true }.disabled(selection.isEmpty || action.busy)
-            }.frame(minHeight: 28)
-        }
+            })
+        }.pageLayout()
         .navigationTitle("Events")
         .confirmationDialog("Delete \(selection.count) selected event\(selection.count == 1 ? "" : "s")?", isPresented: $confirming) {
             Button("Delete Events", role: .destructive) {
@@ -144,7 +143,7 @@ struct EventsView: View {
                 LabeledContent("USD", value: usd(event.usd))
                 Divider()
                 Text(jsonText(event.data)).font(.system(.caption, design: .monospaced)).textSelection(.enabled)
-            }.padding(8)
+            }.padding(Metrics.gap)
         }
     }
 }
@@ -167,9 +166,9 @@ struct TransfersView: View {
     @State private var selection: String?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: Metrics.gap) {
             ActionNotice(action: action, showsProgress: false)
-            HStack(spacing: 8) {
+            FilterRow {
                 CoinPicker(coins: coins, selection: $coin)
                 TextField("Min USD", text: $minUSD).textFieldStyle(.roundedBorder).frame(maxWidth: .infinity)
                 TextField("Max USD", text: $maxUSD).textFieldStyle(.roundedBorder).frame(maxWidth: .infinity)
@@ -179,21 +178,21 @@ struct TransfersView: View {
                         Text(direction.rawValue).tag(Optional(direction))
                     }
                 }.fixedSize()
-            }.frame(minHeight: 28)
-            HStack(spacing: 8) {
+            }
+            FilterRow {
                 SuggestionField(title: "Entity", candidates: rows.flatMap { [$0.fromEntity, $0.toEntity].compactMap { $0 } }, text: $entity).frame(maxWidth: .infinity)
                 TextField("Address", text: $address).textFieldStyle(.roundedBorder).frame(maxWidth: .infinity)
                 SuggestionField(title: "Chain", candidates: rows.compactMap(\.chain), text: $chain).frame(maxWidth: .infinity)
                 TextField("Transaction hash", text: $hash).textFieldStyle(.roundedBorder).frame(maxWidth: .infinity)
-            }.frame(minHeight: 28)
-            HStack(spacing: 8) {
+            }
+            ToolbarRow(leading: {
                 DateBound(title: "From", date: $draft.start)
                 DateBound(title: "Through", date: $draft.end)
-                Spacer()
+            }, trailing: {
                 Button("Apply Filters") { action.run { try await apply() } }
                 RefreshButton(action: action) { action.run { try await load(applied) } }
-            }
-            .frame(minHeight: 28).disabled(action.busy)
+            })
+            .disabled(action.busy)
             transferTable
             Text(rows.first(where: { $0.id == selection }).map { $0.txhash ?? "No transaction hash" } ?? " ")
                 .font(.caption.monospaced()).lineLimit(1).textSelection(.enabled)
@@ -204,7 +203,7 @@ struct TransfersView: View {
                     try await load(filter)
                 }
             }
-        }.navigationTitle("Transfer History")
+        }.pageLayout().navigationTitle("Transfer History")
             .task { await action.load { try await load(applied) } }
             .task { coins = (try? await client.coins()) ?? [] }
     }
