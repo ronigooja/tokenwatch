@@ -70,7 +70,7 @@ struct ToolbarRow<Leading: View, Trailing: View>: View {
     var body: some View {
         HStack(spacing: Metrics.gap) {
             leading
-            Spacer(minLength: Metrics.gap)
+            Spacer(minLength: 0)
             trailing
         }.frame(minHeight: Metrics.rowHeight)
     }
@@ -158,14 +158,14 @@ struct DateBound: View {
     var dayOnly = false
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: Metrics.gap) {
             Toggle(title, isOn: Binding(get: { date != nil }, set: { date = $0 ? .now : nil }))
             if date != nil {
                 DatePicker(title, selection: Binding(get: { date ?? .now }, set: { date = $0 }),
                            displayedComponents: dayOnly ? [.date] : [.date, .hourAndMinute])
                     .labelsHidden()
             }
-        }.frame(minHeight: 28)
+        }.frame(minHeight: Metrics.rowHeight)
     }
 }
 
@@ -177,11 +177,11 @@ struct Pager: View {
     let change: (Int) -> Void
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: Metrics.gap) {
             Button("Previous") { change(max(0, page.offset - page.limit)) }.disabled(page.offset == 0 || busy)
             Text("Page \(page.offset / page.limit + 1)").monospacedDigit()
             Button("Next") { change(page.offset + page.limit) }.disabled(count < page.limit || busy)
             Spacer()
-        }.frame(minHeight: 28)
+        }.frame(minHeight: Metrics.rowHeight)
     }
 }
