@@ -24,7 +24,7 @@ struct AccountsView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack {
+            HStack(spacing: 8) {
                 Spacer()
                 Button("Add Account") { adding = true }
                 RefreshButton(action: action) { action.run { try await load() } }
@@ -48,7 +48,8 @@ struct AccountsView: View {
                 TableColumn("Failures") { (account: Account) in Text(String(account.failures)) }
                     .width(min: 60, ideal: 70, max: 90)
             }
-            HStack {
+            HStack(spacing: 8) {
+                Spacer()
                 if let account = selected {
                     Button("Log In") { loggingIn = LoginRequest(account: account, page: .login) }
                     Button("Register") { loggingIn = LoginRequest(account: account, page: .register) }
@@ -58,7 +59,7 @@ struct AccountsView: View {
                     Button("Delete…", role: .destructive) { confirmingDelete = true }.disabled(account.managed != true)
                 }
             }.frame(minHeight: 28).disabled(action.busy)
-            VStack(alignment: .leading) {
+            VStack(alignment: .leading, spacing: 8) {
                 if let account = selected {
                     if let event = lastPause[account.id], case .string(let reason)? = event.data["reason"] {
                         Text("Last pause alert: \(reason) · \(event.createdAt.formatted())")

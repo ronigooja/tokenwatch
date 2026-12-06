@@ -35,24 +35,24 @@ struct EventsView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack {
+            HStack(spacing: 8) {
+                Spacer()
                 Button("Select All") { selection = Set(events.map(\.id)) }.disabled(events.isEmpty)
                 Button("Delete…", role: .destructive) { confirming = true }.disabled(selection.isEmpty)
-                Spacer()
                 RefreshButton(action: action) { action.run { try await load(applied) } }
             }.frame(minHeight: 28).disabled(action.busy)
             ActionNotice(action: action, showsProgress: false)
-            HStack {
+            HStack(spacing: 8) {
                 CoinPicker(coins: coins, selection: $coin)
                 Picker("Level", selection: $draft.level) {
                     Text("All").tag(nil as Level?)
                     ForEach(Level.allCases, id: \.self) { level in Text(level.rawValue).tag(Optional(level)) }
-                }
-                SuggestionField(title: "Event type", candidates: kinds, text: $kind)
-                TextField("Min USD", text: $minUSD)
-                TextField("Max USD", text: $maxUSD)
-            }
-            HStack {
+                }.fixedSize()
+                SuggestionField(title: "Event type", candidates: kinds, text: $kind).frame(maxWidth: .infinity)
+                TextField("Min USD", text: $minUSD).textFieldStyle(.roundedBorder).frame(maxWidth: .infinity)
+                TextField("Max USD", text: $maxUSD).textFieldStyle(.roundedBorder).frame(maxWidth: .infinity)
+            }.frame(minHeight: 28)
+            HStack(spacing: 8) {
                 DateBound(title: "From", date: $draft.start)
                 DateBound(title: "Through", date: $draft.end)
                 Spacer()
@@ -133,7 +133,7 @@ struct EventsView: View {
 
     private func details(_ event: Event) -> some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 4) {
                 Text(event.kind).font(.headline)
                 LabeledContent("Event ID", value: String(event.id))
                 LabeledContent("Coin", value: event.coinId.map { model.coinLabel($0) } ?? "—")
@@ -144,7 +144,7 @@ struct EventsView: View {
                 LabeledContent("USD", value: usd(event.usd))
                 Divider()
                 Text(jsonText(event.data)).font(.system(.caption, design: .monospaced)).textSelection(.enabled)
-            }.padding(10)
+            }.padding(8)
         }
     }
 }
@@ -169,24 +169,24 @@ struct TransfersView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             ActionNotice(action: action, showsProgress: false)
-            HStack {
+            HStack(spacing: 8) {
                 CoinPicker(coins: coins, selection: $coin)
-                TextField("Min USD", text: $minUSD)
-                TextField("Max USD", text: $maxUSD)
+                TextField("Min USD", text: $minUSD).textFieldStyle(.roundedBorder).frame(maxWidth: .infinity)
+                TextField("Max USD", text: $maxUSD).textFieldStyle(.roundedBorder).frame(maxWidth: .infinity)
                 Picker("Direction", selection: $draft.direction) {
                     Text("All").tag(nil as Direction?)
                     ForEach(Direction.allCases, id: \.self) { direction in
                         Text(direction.rawValue).tag(Optional(direction))
                     }
-                }
-            }
-            HStack {
-                SuggestionField(title: "Entity", candidates: rows.flatMap { [$0.fromEntity, $0.toEntity].compactMap { $0 } }, text: $entity)
-                TextField("Address", text: $address)
-                SuggestionField(title: "Chain", candidates: rows.compactMap(\.chain), text: $chain)
-                TextField("Transaction hash", text: $hash)
-            }
-            HStack {
+                }.fixedSize()
+            }.frame(minHeight: 28)
+            HStack(spacing: 8) {
+                SuggestionField(title: "Entity", candidates: rows.flatMap { [$0.fromEntity, $0.toEntity].compactMap { $0 } }, text: $entity).frame(maxWidth: .infinity)
+                TextField("Address", text: $address).textFieldStyle(.roundedBorder).frame(maxWidth: .infinity)
+                SuggestionField(title: "Chain", candidates: rows.compactMap(\.chain), text: $chain).frame(maxWidth: .infinity)
+                TextField("Transaction hash", text: $hash).textFieldStyle(.roundedBorder).frame(maxWidth: .infinity)
+            }.frame(minHeight: 28)
+            HStack(spacing: 8) {
                 DateBound(title: "From", date: $draft.start)
                 DateBound(title: "Through", date: $draft.end)
                 Spacer()
@@ -265,6 +265,7 @@ private struct SuggestionField: View {
 
     var body: some View {
         TextField(title, text: $text)
+            .textFieldStyle(.roundedBorder)
             .focused($focused)
             .onChange(of: text) { _, _ in suggesting = focused && !matches.isEmpty }
             .onChange(of: focused) { _, value in suggesting = value && !matches.isEmpty }
