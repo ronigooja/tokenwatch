@@ -147,8 +147,13 @@ def validate_account(db, current, values):
 
 
 def validate_job(db, current, values):
-    if values["kind"] == "transfers" or current.kind == "transfers":
-        raise HTTPException(409, "Transfer jobs are managed by subscriptions")
+    if current.kind == "transfers":
+        if (values["kind"] != current.kind or values["coin_id"] != current.coin_id or
+                {k: v for k, v in values["options"].items() if v is not None} !=
+                {k: v for k, v in current.options.items() if v is not None}):
+            raise HTTPException(409, "Transfer job kind, coin and options cannot be changed")
+    elif values["kind"] == "transfers":
+        raise HTTPException(409, "Transfer jobs are created by subscriptions")
     if values["account_id"] is not None:
         find(db, Account, values["account_id"])
     if values["coin_id"]:
@@ -174,7 +179,21 @@ def sync_transfer_job(db, subscription):
         return
     if subscription.enabled and not job.enabled:
         job.next_run, job.wait_reason = 0, None
-    job.enabled, job.account_id = subscription.enabled, None
+    job.enabled = subscription.enabled
+
+
+def sync_job_subscription(db, job):
+    if job.kind == "transfers":
+        subscription = db.get(Subscription, job.coin_id)
+        if subscription:
+            subscription.enabled = job.enabled
+
+
+def remove_job(db, job):
+    if job.kind == "transfers":
+        subscription = db.get(Subscription, job.coin_id)
+        if subscription:
+            db.delete(subscription)
 
 
 def remove_subscription(db, subscription):
@@ -295,7 +314,8 @@ def create_app(settings=None, upstream=None, *, catalog_transport=None, run_sche
     resource(app, "subscriptions", Subscription, s.SubscriptionInput, s.SubscriptionOut,
              key="coin_id", key_type=s.CoinRef, validate=validate_subscription,
              remove=remove_subscription, after_save=sync_transfer_job)
-    resource(app, "jobs", Job, s.JobInput, s.JobOut, generated=True, key_type=int, validate=validate_job)
+    resource(app, "jobs", Job, s.JobInput, s.JobOut, generated=True, key_type=int, validate=validate_job,
+             remove=remove_job, after_save=sync_job_subscription)
     resource(app, "rules", Rule, s.RuleInput, s.RuleOut, generated=True, key_type=int, validate_update=validate_rule_update)
 
     @app.get("/coins", response_model=list[s.CoinOut], dependencies=auth, operation_id="list_coins")
