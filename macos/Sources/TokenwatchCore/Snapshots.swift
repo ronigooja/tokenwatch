@@ -18,28 +18,31 @@ public struct SnapshotSortState<Field: Hashable & Sendable>: Equatable, Sendable
 
 public enum SnapshotCoinSort: Hashable, Sendable { case symbol, lastCaptured, holdings, change1d, change3d, change7d }
 
-/// Compact amounts for the snapshot screens: `K`, `M`, `B` suffixes with two decimals, always English digits.
+/// Compact amounts for the snapshot screens: `K`, `M`, `B`, `T`, `Qa`, `Qi` suffixes with two decimals, always English
+/// digits. Values beyond `Qi` stay in `Qi`.
 public enum CompactNumber {
+    private static let suffixes = ["", "K", "M", "B", "T", "Qa", "Qi"]
+
     public static func format(_ value: Double, signed: Bool = false) -> String {
-        let magnitude = abs(value)
-        let scaled: (Double, String) = switch magnitude {
-        case 1e9...: (magnitude / 1e9, "B")
-        case 1e6...: (magnitude / 1e6, "M")
-        case 1e3...: (magnitude / 1e3, "K")
-        default: (magnitude, "")
-        }
-        // Rounding can reach the next unit (999.999k prints as 1000.00k); promote it.
-        var (number, suffix) = scaled
-        if (number * 100).rounded() / 100 >= 1000, let next = ["": "K", "K": "M", "M": "B"][suffix] {
+        guard value.isFinite else { return "–" }
+        var number = abs(value)
+        var step = 0
+        while number >= 1000 && step < suffixes.count - 1 {
             number /= 1000
-            suffix = next
+            step += 1
         }
-        let text = String(format: "%.2f", locale: Locale(identifier: "en_US_POSIX"), number) + suffix
+        // Rounding can reach the next unit (999.999K prints as 1000.00K); promote it.
+        if (number * 100).rounded() / 100 >= 1000 && step < suffixes.count - 1 {
+            number /= 1000
+            step += 1
+        }
+        let text = String(format: "%.2f", locale: Locale(identifier: "en_US_POSIX"), number) + suffixes[step]
         let negative = value < 0 && text.contains(where: { $0 != "0" && $0 != "." && !$0.isLetter })
         if negative { return "-" + text }
         return signed && value > 0 ? "+" + text : text
     }
 }
+
 public enum SnapshotRowSort: Hashable, Sendable { case entity, units, usd, previousUnits, previousUSD, changeUSD }
 
 /// Typed ordering for the snapshot tables.

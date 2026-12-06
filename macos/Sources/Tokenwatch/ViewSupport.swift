@@ -36,14 +36,36 @@ final class ActionState {
     }
 }
 
+/// Status line under a toolbar. It always occupies its row (spinner slot and minimum height), so progress
+/// appearing or disappearing never moves the content below it. Pages with a `RefreshButton` pass
+/// `showsProgress: false` because the button shows the spinner.
 @MainActor
 struct ActionNotice: View {
     let action: ActionState
+    var showsProgress = true
     var body: some View {
-        if action.busy { ProgressView().controlSize(.small) }
-        if let error = action.error {
-            Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.red).textSelection(.enabled)
-        }
+        HStack(spacing: 6) {
+            if showsProgress { ProgressView().controlSize(.small).frame(width: 16, height: 16).opacity(action.busy ? 1 : 0) }
+            if let error = action.error {
+                Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.red).textSelection(.enabled)
+            }
+        }.frame(maxWidth: .infinity, minHeight: 20, alignment: .leading)
+    }
+}
+
+/// The one refresh control for every page: icon only, fixed size, the spinner replaces the icon in place.
+@MainActor
+struct RefreshButton: View {
+    let action: ActionState
+    let perform: () -> Void
+
+    var body: some View {
+        Button(action: perform) {
+            ZStack {
+                Image(systemName: "arrow.clockwise").opacity(action.busy ? 0 : 1)
+                if action.busy { ProgressView().controlSize(.small) }
+            }.frame(width: 16, height: 16)
+        }.help("Refresh").accessibilityLabel("Refresh").disabled(action.busy)
     }
 }
 

@@ -22,13 +22,8 @@ struct SnapshotsView: View {
                     TextField("Search symbol", text: $query).frame(maxWidth: 260, alignment: .leading)
                 }
                 Spacer()
-                Button { refreshCount += 1 } label: {
-                    ZStack {
-                        Image(systemName: "arrow.clockwise").opacity(indexAction.busy ? 0 : 1)
-                        if indexAction.busy { ProgressView().controlSize(.small) }
-                    }.frame(width: 16, height: 16)
-                }.help("Refresh").accessibilityLabel("Refresh").disabled(indexAction.busy)
-            }.frame(height: 28)
+                RefreshButton(action: indexAction) { refreshCount += 1 }
+            }.frame(minHeight: 28)
             if let coin = selectedCoin {
                 SnapshotCurvesView(client: client, coin: coin).id("\(coin.id)-\(refreshCount)")
             } else {
@@ -53,11 +48,11 @@ struct SnapshotsView: View {
                 SnapshotColumn(title: "Last Captured", field: .lastCaptured, width: SnapshotGrid.dateWidth, alignment: .trailing),
             ], sort: $coinSort)
             ScrollView {
-                LazyVStack(spacing: 0) {
+                LazyVStack(alignment: .leading, spacing: 0) {
                     ForEach(visible) { coin in
                         CoinRow(coin: coin) { selectedCoin = coin }
                     }
-                }
+                }.frame(maxWidth: .infinity, alignment: .leading)
             }.overlay(alignment: .topLeading) {
                 if visible.isEmpty && !indexAction.busy {
                     Text(coins.isEmpty ? "No eligible coins." : "No matches.")
@@ -73,7 +68,7 @@ private struct ChangeCell: View {
 
     var body: some View {
         Text(percent.map { CompactNumber.format($0, signed: true) } ?? "–")
-            .monospacedDigit().snapshotColumn(width: SnapshotGrid.changeWidth, alignment: .trailing)
+            .monospacedDigit().snapshotColumn(width: SnapshotGrid.changeWidth, alignment: .trailing, sortSlot: true)
     }
 }
 
@@ -89,6 +84,8 @@ private struct SnapshotColumn<Field: Hashable> {
 
 private enum SnapshotGrid {
     static let inset: CGFloat = 8
+    /// Sort arrow (8 pt) plus its 4 pt gap.
+    static let sortSlot: CGFloat = 12
     static let coinWidth: CGFloat = 120
     static let holdingsWidth: CGFloat = 130
     static let changeWidth: CGFloat = 90
@@ -96,8 +93,11 @@ private enum SnapshotGrid {
 }
 
 private extension View {
-    func snapshotColumn(width: CGFloat?, alignment: Alignment) -> some View {
-        frame(minWidth: width ?? 0, maxWidth: width ?? .infinity, alignment: alignment)
+    /// `sortSlot` reserves the width of the header's sort arrow inside the column, so right-aligned values end
+    /// exactly where the header text ends. Rows pass it; headers draw the arrow in that slot.
+    func snapshotColumn(width: CGFloat?, alignment: Alignment, sortSlot: Bool = false) -> some View {
+        padding(.trailing, sortSlot ? SnapshotGrid.sortSlot : 0)
+            .frame(minWidth: width ?? 0, maxWidth: width ?? .infinity, alignment: alignment)
             .padding(.horizontal, SnapshotGrid.inset)
     }
 }
@@ -128,6 +128,7 @@ private struct SnapshotGridHeader<Field: Hashable>: View {
                     Text(column.title)
                     Image(systemName: current.ascending ? "chevron.up" : "chevron.down")
                         .font(.caption2)
+                        .frame(width: SnapshotGrid.sortSlot - 4)
                         .opacity(active ? 1 : 0)
                 }
                 .frame(maxWidth: .infinity, alignment: column.alignment)
@@ -156,7 +157,7 @@ private struct CoinRow: View {
             HStack(spacing: 0) {
                 Text(coin.symbol).lineLimit(1).snapshotColumn(width: SnapshotGrid.coinWidth, alignment: .leading)
                 Text(coin.holdingsUnits.map { CompactNumber.format($0) } ?? "–").monospacedDigit()
-                    .snapshotColumn(width: SnapshotGrid.holdingsWidth, alignment: .trailing)
+                    .snapshotColumn(width: SnapshotGrid.holdingsWidth, alignment: .trailing, sortSlot: true)
                 ChangeCell(percent: coin.change1DPercent)
                 ChangeCell(percent: coin.change3DPercent)
                 ChangeCell(percent: coin.change7DPercent)
@@ -164,7 +165,7 @@ private struct CoinRow: View {
                     if let date = coin.lastCapturedAt {
                         Text(date, format: .dateTime)
                     } else { Text("–").foregroundStyle(.secondary) }
-                }.snapshotColumn(width: SnapshotGrid.dateWidth, alignment: .trailing)
+                }.snapshotColumn(width: SnapshotGrid.dateWidth, alignment: .trailing, sortSlot: true)
             }
             .padding(.vertical, 6)
             .contentShape(Rectangle())

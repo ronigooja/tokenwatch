@@ -44,9 +44,9 @@ struct CoinsView: View {
                 }.fixedSize()
                 TextField("Search symbol or ID", text: $search).frame(maxWidth: 260)
                 Spacer()
-                Button("Refresh") { action.run { try await load() } }
-            }.disabled(action.busy)
-            ActionNotice(action: action)
+                RefreshButton(action: action) { action.run { try await load() } }
+            }.frame(minHeight: 28).disabled(action.busy)
+            ActionNotice(action: action, showsProgress: false)
             HSplitView {
                 Table(filtered, selection: $selection) {
                     TableColumn("Symbol") { (coin: Coin) in Text(coin.symbol) }

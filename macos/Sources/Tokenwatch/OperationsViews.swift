@@ -1,17 +1,55 @@
 import SwiftUI
 import TokenwatchCore
 
+/// Type a symbol or an ID; matching coins are offered below the field. `selection` holds the coin ID, or an empty
+/// string until the text resolves to exactly one coin (an exact ID, a picked suggestion, or a unique symbol).
 @MainActor
 struct CoinPicker: View {
     let coins: [Coin]
     @Binding var selection: String
+    @State private var text = ""
+    @State private var suggesting = false
+    @FocusState private var focused: Bool
+
+    private func label(_ coin: Coin) -> String { "\(coin.symbol) · \(coin.id)" }
+
+    private func resolve(_ value: String) -> String {
+        let query = value.trimmingCharacters(in: .whitespaces)
+        if let coin = coins.first(where: { $0.id == query || label($0) == query }) { return coin.id }
+        let bySymbol = coins.filter { $0.symbol.caseInsensitiveCompare(query) == .orderedSame }
+        return bySymbol.count == 1 ? bySymbol[0].id : ""
+    }
+
+    private var matches: [Coin] {
+        let query = text.trimmingCharacters(in: .whitespaces)
+        guard !query.isEmpty else { return [] }
+        return Array(coins.filter {
+            $0.symbol.localizedCaseInsensitiveContains(query) || $0.id.localizedCaseInsensitiveContains(query)
+        }.prefix(8))
+    }
 
     var body: some View {
-        Picker("Coin", selection: $selection) {
-            Text("Choose…").tag("")
-            if !selection.isEmpty, !coins.contains(where: { $0.id == selection }) { Text(selection).tag(selection) }
-            ForEach(coins) { coin in Text("\(coin.symbol) · \(coin.id)").tag(coin.id) }
-        }
+        TextField("Coin symbol or ID", text: $text)
+            .focused($focused)
+            .frame(minWidth: 220, maxWidth: 320)
+            .onChange(of: text) { _, value in
+                selection = resolve(value)
+                suggesting = focused && !value.isEmpty && selection.isEmpty
+            }
+            .onChange(of: selection) { _, value in
+                if value.isEmpty, !resolve(text).isEmpty { text = "" }
+            }
+            .onChange(of: focused) { _, isFocused in suggesting = isFocused && !text.isEmpty && selection.isEmpty }
+            .popover(isPresented: $suggesting, arrowEdge: .bottom) {
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(matches) { coin in
+                        Button(label(coin)) { text = label(coin); suggesting = false }
+                            .buttonStyle(.plain).padding(.horizontal, 10).padding(.vertical, 4)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    if matches.isEmpty { Text("No matching coin").foregroundStyle(.secondary).padding(8) }
+                }.padding(.vertical, 4).frame(minWidth: 260)
+            }
     }
 }
 
@@ -58,13 +96,14 @@ struct SubscriptionsView: View {
                     }
                 }.disabled(coin.isEmpty)
                 Spacer()
-                Button("Refresh") { action.run { try await load() } }
-            }.disabled(action.busy)
-            ActionNotice(action: action)
+                RefreshButton(action: action) { action.run { try await load() } }
+            }.frame(minHeight: 28).disabled(action.busy)
+            ActionNotice(action: action, showsProgress: false)
             Table(subscriptions, selection: $selection) {
                 TableColumn("Coin") { (row: TokenwatchCore.Subscription) in Text(coinLabel(row.coinId, coins)).help(row.coinId) }
                 TableColumn("Subscription") { (row: TokenwatchCore.Subscription) in Text(row.enabled ? "Enabled" : "Disabled") }
-                TableColumn("Job Frequency (Configured)") { (row: TokenwatchCore.Subscription) in Text(frequency(row.coinId)) }
+                TableColumn("Next Run") { (row: TokenwatchCore.Subscription) in Text(nextRun(row.coinId)) }
+                TableColumn("Wait") { (row: TokenwatchCore.Subscription) in Text(waiting(row.coinId)).lineLimit(1) }
             }
             if let selected {
                 HStack {
@@ -85,7 +124,7 @@ struct SubscriptionsView: View {
                     }
                 }
             }
-            Text("Edit scheduled frequency in Jobs. The API does not expose the adaptive interval, transfer rate, or latest poll gap state.")
+            Text("Each subscription runs its own transfers job automatically, on any eligible account, at an adaptive rate.")
                 .font(.caption).foregroundStyle(.secondary)
         }.navigationTitle("Subscriptions")
             .task { await action.load { try await load() } }
@@ -109,11 +148,14 @@ struct SubscriptionsView: View {
         (subscriptions, coins, jobs) = try await (subList, coinList, jobList)
     }
 
-    private func frequency(_ id: String) -> String {
-        let matching = jobs.filter { $0.kind == .transfers && $0.coinId == id }
-        let values = matching.map { "\($0.accountId ?? "Any account"): \(number($0.intervalSeconds)) s" + ($0.enabled ? "" : " (off)") }
-        return values.isEmpty ? "No transfer job" : values.joined(separator: ", ")
+    private func job(_ id: String) -> Job? { jobs.first { $0.kind == .transfers && $0.coinId == id } }
+
+    private func nextRun(_ id: String) -> String {
+        guard let job = job(id), job.enabled, job.nextRun > 0 else { return "—" }
+        return Date(timeIntervalSince1970: job.nextRun).formatted(.dateTime)
     }
+
+    private func waiting(_ id: String) -> String { job(id)?.waitReason ?? "—" }
 
     private func loadGap(_ id: String) async throws {
         var filter = EventFilter()
@@ -145,18 +187,21 @@ struct JobsView: View {
     @State private var confirmingExclusion = false
     @State private var action = ActionState()
 
+    private var selected: Job? { jobs.first { $0.id == selectedJob } }
+
     var body: some View {
         VStack(alignment: .leading) {
             HStack {
                 Button("New Job…") { edit = Edit(job: nil) }
                 Button("Edit…") {
                     if let job = jobs.first(where: { $0.id == selectedJob }) { edit = Edit(job: job) }
-                }.disabled(selectedJob == nil)
-                Button("Delete…", role: .destructive) { confirmingJob = true }.disabled(selectedJob == nil)
+                }.disabled(selected == nil || selected?.kind == .transfers)
+                Button("Delete…", role: .destructive) { confirmingJob = true }
+                    .disabled(selected == nil || selected?.kind == .transfers)
                 Spacer()
-                Button("Refresh") { action.run { try await load() } }
-            }.disabled(action.busy)
-            ActionNotice(action: action)
+                RefreshButton(action: action) { action.run { try await load() } }
+            }.frame(minHeight: 28).disabled(action.busy)
+            ActionNotice(action: action, showsProgress: false)
             VSplitView {
                 jobsTable.frame(minHeight: 145)
                 exclusionPanel.frame(minHeight: 155)
@@ -183,7 +228,7 @@ struct JobsView: View {
             TableColumn("Job") { (job: Job) in Text(job.kind.rawValue) }
             TableColumn("Account") { (job: Job) in Text(job.accountId ?? "Any account") }
             TableColumn("Coin") { (job: Job) in Text(job.coinId.map { coinLabel($0, coins) } ?? "—") }
-            TableColumn("Frequency (s)") { (job: Job) in Text(number(job.intervalSeconds)) }
+            TableColumn("Frequency (s)") { (job: Job) in Text(job.kind == .transfers ? "Adaptive" : number(job.intervalSeconds)) }
             TableColumn("Minimum USD") { (job: Job) in Text(usd(job.kind == .snapshots ? job.options.balanceMin : nil)) }
             TableColumn("Enabled") { (job: Job) in Text(job.enabled ? "Yes" : "No") }
             TableColumn("Next Run") { (job: Job) in
@@ -197,6 +242,8 @@ struct JobsView: View {
     private var exclusionPanel: some View {
         VStack(alignment: .leading) {
             Text("Global Coin Exclusions").font(.headline)
+            Text("Coins listed here are skipped by every collector: snapshots and transfers.")
+                .font(.caption).foregroundStyle(.secondary)
             HStack {
                 CoinPicker(coins: coins, selection: $excludeCoin)
                 TextField("Reason", text: $reason)

@@ -27,9 +27,9 @@ struct CatalogRulesView: View {
                 Spacer()
                 Button("Add…") { adding = true }.disabled(tab == .chains)
                 Button("Delete…", role: .destructive) { confirming = true }.disabled(selection == nil || tab == .chains)
-                Button("Refresh") { action.run { try await load() } }
-            }.disabled(action.busy)
-            ActionNotice(action: action)
+                RefreshButton(action: action) { action.run { try await load() } }
+            }.frame(minHeight: 28).disabled(action.busy)
+            ActionNotice(action: action, showsProgress: false)
             switch tab {
             case .exclusions:
                 Table(exclusions, selection: $selection) {
@@ -48,8 +48,8 @@ struct CatalogRulesView: View {
                     TableColumn("Arkham Chains") { (row: ChainObservation) in
                         Text(row.arkhamChains.joined(separator: ", ")).lineLimit(1)
                     }
-                    TableColumn("Conflict") { (row: ChainObservation) in
-                        if row.conflict { Label("Conflict", systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange) }
+                    TableColumn("Chains Seen") { (row: ChainObservation) in
+                        Text(String(row.arkhamChains.count)).monospacedDigit()
                     }.width(90)
                 }
             }

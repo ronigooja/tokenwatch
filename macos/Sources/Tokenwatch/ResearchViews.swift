@@ -33,6 +33,37 @@ private struct LegendFlow: Layout {
     }
 }
 
+/// Values of every shown entity on the hovered day. It never takes the pointer, so hovering stays smooth.
+private struct HoverCard: View {
+    struct Line: Identifiable {
+        let id: String
+        let name: String
+        let color: Color
+        let value: String
+    }
+
+    let day: String
+    let lines: [Line]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(day).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+            ForEach(lines) { line in
+                HStack(spacing: 6) {
+                    Circle().fill(line.color).frame(width: 7, height: 7)
+                    Text(line.name).lineLimit(1).frame(maxWidth: 140, alignment: .leading)
+                    Spacer(minLength: 8)
+                    Text(line.value).monospacedDigit()
+                }.font(.caption)
+            }
+        }
+        .padding(8)
+        .frame(minWidth: 180)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 6))
+        .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.primary.opacity(0.15)))
+    }
+}
+
 private struct CurveLegendItem: View {
     let name: String
     let color: Color
@@ -79,7 +110,26 @@ struct SnapshotCurvesView: View {
     private let utc = TimeZone(secondsFromGMT: 0) ?? .current
     private let colors: [Color] = [.blue, .orange, .green, .purple, .pink, .teal, .red, .indigo, .brown, .cyan]
 
+    @State private var hoverDay: String?
+    @State private var hoverX: CGFloat = 0
+
     private func axisNumber(_ value: Double) -> String { CompactNumber.format(value) }
+
+    /// The plotted day closest to the pointer, so hovering between two points still picks one.
+    private func nearestDay(_ date: Date?, among points: [ChartPoint]) -> String? {
+        guard let date else { return nil }
+        return points.min { abs($0.date.timeIntervalSince(date)) < abs($1.date.timeIntervalSince(date)) }?.point.day
+    }
+
+    /// One line per entity that has a point on `day`, in legend order with the legend color.
+    private func hoverLines(day: String, shown: [ChartPoint], ids: [String], range: [Color]) -> [HoverCard.Line] {
+        let today = Dictionary(shown.filter { $0.point.day == day }.map { ($0.point.entityId, $0) },
+                               uniquingKeysWith: { first, _ in first })
+        return ids.enumerated().compactMap { index, id in
+            today[id].map { HoverCard.Line(id: id, name: $0.label, color: range[index],
+                                           value: CompactNumber.format($0.point.balanceUnit)) }
+        }
+    }
 
     /// Entity IDs by latest holding, largest first. The ID breaks ties, so the order and the colors stay stable.
     private func legendOrder(_ points: [SnapshotCurvePoint]) -> [String] {
@@ -140,16 +190,47 @@ struct SnapshotCurvesView: View {
                         if ids.allSatisfy({ hidden.contains($0) }) {
                             Text("No entities shown.").foregroundStyle(.secondary)
                         }
-                        Chart(allPoints.filter { !hidden.contains($0.point.entityId) }) { entry in
-                            LineMark(x: .value("Day", entry.date), y: .value("Units", entry.point.balanceUnit),
-                                     series: .value("Segment", entry.segment))
-                                .foregroundStyle(by: .value("Entity", entry.point.entityId))
-                                .lineStyle(StrokeStyle(lineWidth: 1.25))
-                            PointMark(x: .value("Day", entry.date), y: .value("Units", entry.point.balanceUnit))
-                                .foregroundStyle(by: .value("Entity", entry.point.entityId))
-                                .symbolSize(14)
+                        let shown = allPoints.filter { !hidden.contains($0.point.entityId) }
+                        Chart {
+                            ForEach(shown) { entry in
+                                LineMark(x: .value("Day", entry.date), y: .value("Units", entry.point.balanceUnit),
+                                         series: .value("Segment", entry.segment))
+                                    .foregroundStyle(by: .value("Entity", entry.point.entityId))
+                                    .lineStyle(StrokeStyle(lineWidth: 1.25))
+                                PointMark(x: .value("Day", entry.date), y: .value("Units", entry.point.balanceUnit))
+                                    .foregroundStyle(by: .value("Entity", entry.point.entityId))
+                                    .symbolSize(hoverDay == entry.point.day ? 40 : 14)
+                            }
+                            if let hoverDay, let date = WireDate.parse(hoverDay + "T00:00:00Z") {
+                                RuleMark(x: .value("Day", date))
+                                    .foregroundStyle(.secondary.opacity(0.5))
+                                    .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
+                            }
                         }
                         .chartForegroundStyleScale(domain: ids, range: range)
+                        .chartOverlay { proxy in
+                            GeometryReader { geometry in
+                                Rectangle().fill(.clear).contentShape(Rectangle())
+                                    .onContinuousHover { phase in
+                                        switch phase {
+                                        case .active(let location):
+                                            let origin = geometry[proxy.plotFrame!].origin
+                                            hoverDay = nearestDay(proxy.value(atX: location.x - origin.x, as: Date.self),
+                                                                  among: shown)
+                                            hoverX = location.x
+                                        case .ended:
+                                            hoverDay = nil
+                                        }
+                                    }
+                                if let hoverDay {
+                                    HoverCard(day: hoverDay,
+                                              lines: hoverLines(day: hoverDay, shown: shown, ids: ids, range: range))
+                                        .fixedSize()
+                                        .offset(x: min(max(hoverX + 12, 0), max(geometry.size.width - 240, 0)), y: 4)
+                                        .allowsHitTesting(false)
+                                }
+                            }
+                        }
                         .chartLegend(.hidden)
                         .chartYAxisLabel("Units")
                         .chartYAxis {

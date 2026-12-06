@@ -21,9 +21,9 @@ struct RulesView: View {
                 }.disabled(selection == nil)
                 Button("Delete…", role: .destructive) { confirming = true }.disabled(selection == nil)
                 Spacer()
-                Button("Refresh") { action.run { rules = try await client.rules() } }
-            }.disabled(action.busy)
-            ActionNotice(action: action)
+                RefreshButton(action: action) { action.run { rules = try await client.rules() } }
+            }.frame(minHeight: 28).disabled(action.busy)
+            ActionNotice(action: action, showsProgress: false)
             Table(rules, selection: $selection) {
                 TableColumn("Name", value: \.name)
                 TableColumn("Source") { (rule: Rule) in Text(rule.source.rawValue) }
@@ -84,7 +84,8 @@ private struct RuleForm: View {
                 }
             }
             Section("Conditions") {
-                Text("Separate IDs with commas. Leave a condition blank to omit it.").font(.caption).foregroundStyle(.secondary)
+                Text("Coin IDs are the exact IDs on the Coins page (for example alpha:56:0x…). Entity IDs are the entity values stored on transfers. Separate values with commas. Leave a condition blank to omit it.")
+                    .font(.caption).foregroundStyle(.secondary)
                 TextField("Include coin IDs", text: $coinsInclude)
                 TextField("Exclude coin IDs", text: $coinsExclude)
                 TextField("Include entity IDs", text: $entitiesInclude)
