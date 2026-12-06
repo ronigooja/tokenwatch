@@ -194,7 +194,7 @@ struct JobsView: View {
         VStack(alignment: .leading, spacing: Metrics.gap) {
             ToolbarRow(leading: {
                 Button("New Job…") { edit = Edit(job: nil) }
-                Button(editLabel) { editSelected() }.disabled(selected == nil)
+                Button("Edit…") { if let selected { edit = Edit(job: selected) } }.disabled(selected == nil)
                 Button("Delete…", role: .destructive) { confirmingJob = true }.disabled(selected == nil)
             }, trailing: {
                 RefreshButton(action: action) { action.run { try await load() } }
@@ -208,46 +208,22 @@ struct JobsView: View {
             .navigationTitle("Jobs")
             .task { await action.load { try await load() } }
             .sheet(item: $edit) { record in
-                JobForm(client: client, job: record.job, accounts: accounts) { job in
+                JobForm(client: client, job: record.job, accounts: accounts, coins: coins) { job in
                     jobs = (jobs.filter { $0.id != job.id } + [job]).sorted { $0.id < $1.id }
                     selectedJob = job.id
                     edit = nil
                 }
             }
-            .confirmationDialog(deleteTitle, isPresented: $confirmingJob) {
+            .confirmationDialog("Delete the selected job?", isPresented: $confirmingJob) {
                 Button("Delete Job", role: .destructive) {
                     guard let job = selected else { return }
                     action.run {
-                        if job.kind == .transfers, let coinId = job.coinId {
-                            try await client.deleteSubscription(coinId)
-                            try await load()
-                        } else {
-                            try await client.deleteJob(job.id)
-                            jobs.removeAll { $0.id == job.id }
-                        }
+                        try await client.deleteJob(job.id)
+                        jobs.removeAll { $0.id == job.id }
                         selectedJob = nil
                     }
                 }
             }
-    }
-
-    private var editLabel: String {
-        guard let selected, selected.kind == .transfers else { return "Edit…" }
-        return selected.enabled ? "Disable" : "Enable"
-    }
-
-    private var deleteTitle: String {
-        selected?.kind == .transfers ? "Delete the subscription and its transfers job?" : "Delete the selected job?"
-    }
-
-    private func editSelected() {
-        guard let job = selected else { return }
-        guard job.kind == .transfers else { edit = Edit(job: job); return }
-        guard let coinId = job.coinId else { return }
-        action.run {
-            _ = try await client.saveSubscription(coinId, enabled: !job.enabled)
-            try await load()
-        }
     }
 
     private var jobsTable: some View {
@@ -255,7 +231,7 @@ struct JobsView: View {
             TableColumn("Job") { (job: Job) in Text(job.kind.rawValue) }
             TableColumn("Account") { (job: Job) in Text(job.accountId ?? "Any account") }
             TableColumn("Coin") { (job: Job) in Text(job.coinId.map { coinLabel($0, coins) } ?? "—") }
-            TableColumn("Frequency (s)") { (job: Job) in Text(job.kind == .transfers ? "Adaptive" : number(job.intervalSeconds)) }
+            TableColumn("Frequency (s)") { (job: Job) in Text(number(job.intervalSeconds)) }
             TableColumn("Minimum USD") { (job: Job) in Text(usd(job.kind == .snapshots ? job.options.balanceMin : nil)) }
             TableColumn("Enabled") { (job: Job) in Text(job.enabled ? "Yes" : "No") }
             TableColumn("Next Run") { (job: Job) in
@@ -316,6 +292,7 @@ private struct JobForm: View {
     let client: APIClient
     let job: Job?
     let accounts: [Account]
+    let coins: [Coin]
     let onSave: (Job) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var kind: JobKind = .coinCatalog
@@ -326,6 +303,7 @@ private struct JobForm: View {
     @State private var action = ActionState()
 
     private var isSnapshotJob: Bool { job?.kind == .snapshots }
+    private var isTransferJob: Bool { job?.kind == .transfers }
 
     var body: some View {
         Form {
@@ -335,6 +313,10 @@ private struct JobForm: View {
                 TextField("Minimum USD", text: $minimum)
                 Text("Snapshots are collected automatically. Set how long each cycle lasts.")
                     .font(.caption).foregroundStyle(.secondary)
+            } else if isTransferJob {
+                LabeledContent("Job type", value: JobKind.transfers.rawValue)
+                LabeledContent("Coin", value: job?.coinId.map { coinLabel($0, coins) } ?? "—")
+                AccountPicker(accounts: accounts, selection: $account, anyAccountLabel: "Any account")
             } else {
                 Picker("Job type", selection: $kind) {
                     ForEach(JobKind.editable, id: \.self) { item in Text(item.rawValue).tag(item) }
@@ -371,9 +353,11 @@ private struct JobForm: View {
         guard let interval = try frequency.nonnegative("Frequency"), interval > 0 else {
             throw InputError("Enter a frequency greater than zero.")
         }
-        let body = JobInput(kind: kind, accountId: account.nonblank,
-                            coinId: nil,
-                            options: JobOptions(balanceMin: nil), intervalSeconds: interval, enabled: enabled)
+        let coinId = isTransferJob ? job?.coinId : nil
+        if isTransferJob, coinId == nil { throw InputError("This transfers job has no coin.") }
+        let body = JobInput(kind: isTransferJob ? .transfers : kind, accountId: account.nonblank,
+                            coinId: coinId, options: JobOptions(balanceMin: nil),
+                            intervalSeconds: interval, enabled: enabled)
         onSave(try await client.saveJob(body, id: job?.id))
     }
 }
