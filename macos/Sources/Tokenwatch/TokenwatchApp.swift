@@ -396,11 +396,7 @@ private struct SettingsView: View {
     @FocusState private var addressFocused: Bool
 
     var body: some View {
-        Form {
-            TextField("Server URL", text: $address).focused($addressFocused)
-            TextField("Bearer token", text: $token)
-            LabeledContent("Connection", value: model.status)
-            if let problem = model.problem { Text(problem).foregroundStyle(.red) }
+        VStack(alignment: .leading) {
             HStack {
                 Button("Save and Connect") {
                     action.run {
@@ -408,15 +404,27 @@ private struct SettingsView: View {
                         displayedMask = token
                         address = model.serverAddress
                     }
-                }
+                }.buttonStyle(.borderedProminent)
                 Button("Forget Server…", role: .destructive) { confirming = true }
                     .disabled(model.serverAddress.isEmpty)
-            }
-            Toggle("Local notifications", isOn: Binding(get: { model.notifications }, set: { value in
-                action.run { try await model.setNotifications(value) }
-            }))
-            ActionNotice(action: action)
-        }.formStyle(.grouped)
+                Spacer()
+            }.frame(minHeight: 28)
+            ActionNotice(action: action, showsProgress: true)
+            Form {
+                Section("Server") {
+                    TextField("Server URL", text: $address).focused($addressFocused)
+                    TextField("Bearer token", text: $token)
+                    LabeledContent("Connection", value: model.status)
+                    Text(model.problem ?? " ").foregroundStyle(.red).lineLimit(1)
+                        .help(model.problem ?? "")
+                }
+                Section("Notifications") {
+                    Toggle("Local notifications", isOn: Binding(get: { model.notifications }, set: { value in
+                        action.run { try await model.setNotifications(value) }
+                    }))
+                }
+            }.formStyle(.grouped)
+        }
             .disabled(action.busy)
             .defaultFocus($addressFocused, true)
             .navigationTitle("Settings")
