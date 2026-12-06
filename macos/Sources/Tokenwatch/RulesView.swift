@@ -59,10 +59,12 @@ private struct RuleForm: View {
     @State private var name = ""
     @State private var enabled = false
     @State private var source: RuleSource?
-    @State private var coinsInclude = ""
-    @State private var coinsExclude = ""
-    @State private var entitiesInclude = ""
-    @State private var entitiesExclude = ""
+    @State private var coinsInclude: [String] = []
+    @State private var coinsExclude: [String] = []
+    @State private var entitiesInclude: [String] = []
+    @State private var entitiesExclude: [String] = []
+    @State private var coins: [Coin] = []
+    @State private var entities: [String] = []
     @State private var direction: RuleDirection?
     @State private var minUSD = ""
     @State private var minBalanceChange = ""
@@ -84,12 +86,10 @@ private struct RuleForm: View {
                 }
             }
             Section("Conditions") {
-                Text("Coin IDs are the exact IDs on the Coins page (for example alpha:56:0x…). Entity IDs are the entity values stored on transfers. Separate values with commas. Leave a condition blank to omit it.")
-                    .font(.caption).foregroundStyle(.secondary)
-                TextField("Include coin IDs", text: $coinsInclude)
-                TextField("Exclude coin IDs", text: $coinsExclude)
-                TextField("Include entity IDs", text: $entitiesInclude)
-                TextField("Exclude entity IDs", text: $entitiesExclude)
+                MultiPicker(title: "Include coin IDs", candidates: coinCandidates, values: $coinsInclude)
+                MultiPicker(title: "Exclude coin IDs", candidates: coinCandidates, values: $coinsExclude)
+                MultiPicker(title: "Include entity IDs", candidates: entityCandidates, values: $entitiesInclude)
+                MultiPicker(title: "Exclude entity IDs", candidates: entityCandidates, values: $entitiesExclude)
                 TextField("Minimum USD", text: $minUSD)
                 if let source {
                     Picker("Direction", selection: $direction) {
@@ -123,16 +123,31 @@ private struct RuleForm: View {
                 if let direction, direction.isBalance != (newSource == .balanceDiff) { self.direction = nil }
             }
             .onAppear { populate() }
+            .task {
+                async let loadedCoins = try? client.coins()
+                async let loadedTransfers = try? client.transfers()
+                coins = await loadedCoins ?? []
+                let transfers = await loadedTransfers ?? []
+                entities = Array(Set(transfers.flatMap { [$0.fromEntity, $0.toEntity].compactMap { $0 } }.filter { !$0.isEmpty })).sorted()
+            }
+    }
+
+    private var coinCandidates: [MultiPicker.Candidate] {
+        coins.map { .init(id: $0.id, label: "\($0.symbol) · \($0.id)", chip: $0.symbol) }
+    }
+
+    private var entityCandidates: [MultiPicker.Candidate] {
+        entities.map { .init(id: $0, label: $0, chip: $0) }
     }
 
     private func populate() {
         guard let rule else { return }
         name = rule.name; enabled = rule.enabled; source = rule.source; level = rule.level; push = rule.push
         let fields = rule.conditions
-        coinsInclude = fields.coinsInclude?.joined(separator: ", ") ?? ""
-        coinsExclude = fields.coinsExclude?.joined(separator: ", ") ?? ""
-        entitiesInclude = fields.entitiesInclude?.joined(separator: ", ") ?? ""
-        entitiesExclude = fields.entitiesExclude?.joined(separator: ", ") ?? ""
+        coinsInclude = fields.coinsInclude ?? []
+        coinsExclude = fields.coinsExclude ?? []
+        entitiesInclude = fields.entitiesInclude ?? []
+        entitiesExclude = fields.entitiesExclude ?? []
         direction = fields.direction
         minUSD = fields.minUsd.map { String($0) } ?? ""
         minBalanceChange = fields.minBalanceChangePct.map { String($0) } ?? ""
@@ -143,8 +158,8 @@ private struct RuleForm: View {
     private func save() async throws {
         guard let name = name.nonblank, let source, let level else { return }
         let threshold = try (source == .balanceDiff ? minBalanceChange.nonnegative("Minimum balance change") : nil)
-        let conditions = RuleConditions(coinsInclude: coinsInclude.csv, coinsExclude: coinsExclude.csv,
-                                        entitiesInclude: entitiesInclude.csv, entitiesExclude: entitiesExclude.csv,
+        let conditions = RuleConditions(coinsInclude: coinsInclude.isEmpty ? nil : coinsInclude, coinsExclude: coinsExclude.isEmpty ? nil : coinsExclude,
+                                        entitiesInclude: entitiesInclude.isEmpty ? nil : entitiesInclude, entitiesExclude: entitiesExclude.isEmpty ? nil : entitiesExclude,
                                         direction: direction, minUsd: try minUSD.nonnegative("Minimum USD"),
                                         minBalanceChangePct: threshold)
         let input = RuleInput(name: name, enabled: enabled, source: source, conditions: conditions, level: level, push: push,
