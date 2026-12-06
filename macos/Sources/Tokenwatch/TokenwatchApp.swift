@@ -396,25 +396,29 @@ private struct SettingsView: View {
     @FocusState private var addressFocused: Bool
 
     var body: some View {
-        VStack(alignment: .leading) {
-            HStack {
-                Button("Save and Connect") {
-                    action.run {
-                        token = try model.save(address: address, token: token, displayedMask: displayedMask)
-                        displayedMask = token
-                        address = model.serverAddress
-                    }
-                }.buttonStyle(.borderedProminent)
-                Button("Forget Server…", role: .destructive) { confirming = true }
-                    .disabled(model.serverAddress.isEmpty)
-                Spacer()
-            }.frame(minHeight: 28)
-            ActionNotice(action: action, showsProgress: true)
+        VStack(alignment: .leading, spacing: 8) {
             Form {
-                Section("Server") {
+                Section {
                     TextField("Server URL", text: $address).focused($addressFocused)
                     TextField("Bearer token", text: $token)
-                    LabeledContent("Connection", value: model.status)
+                } header: {
+                    Text("Server")
+                } footer: {
+                    HStack {
+                        Button("Forget Server…", role: .destructive) { confirming = true }
+                            .buttonStyle(.plain)
+                            .disabled(model.serverAddress.isEmpty)
+                        Button("Save and Connect") {
+                            action.run {
+                                token = try model.save(address: address, token: token, displayedMask: displayedMask)
+                                displayedMask = token
+                                address = model.serverAddress
+                            }
+                        }.buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
+                    }.frame(maxWidth: .infinity, alignment: .trailing)
+                }
+                Section("Connection") {
+                    LabeledContent("Status", value: model.status).lineLimit(1)
                     Text(model.problem ?? " ").foregroundStyle(.red).lineLimit(1)
                         .help(model.problem ?? "")
                 }
@@ -424,7 +428,12 @@ private struct SettingsView: View {
                     }))
                 }
             }.formStyle(.grouped)
+                .frame(maxWidth: 560, maxHeight: .infinity, alignment: .topLeading)
+            ActionNotice(action: action, showsProgress: true)
+                .lineLimit(1)
+                .frame(maxWidth: 560, minHeight: 20, maxHeight: 20)
         }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .disabled(action.busy)
             .defaultFocus($addressFocused, true)
             .navigationTitle("Settings")
