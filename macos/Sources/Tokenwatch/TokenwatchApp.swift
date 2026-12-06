@@ -400,12 +400,13 @@ private struct SettingsView: View {
         VStack(alignment: .leading, spacing: 8) {
             Form {
                 Section {
-                    TextField("Server URL", text: $address).focused($addressFocused)
-                    TextField("Bearer token", text: $token)
+                    TextField("Server URL", text: $address).textFieldStyle(.roundedBorder).focused($addressFocused)
+                    TextField("Bearer token", text: $token).textFieldStyle(.roundedBorder)
                 } header: {
                     Text("Server")
                 } footer: {
-                    HStack {
+                    HStack(spacing: 8) {
+                        Spacer()
                         Button("Forget Server…", role: .destructive) { confirming = true }
                             .buttonStyle(.plain)
                             .disabled(model.serverAddress.isEmpty)
@@ -416,12 +417,13 @@ private struct SettingsView: View {
                                 address = model.serverAddress
                             }
                         }.buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
-                    }.frame(maxWidth: .infinity, alignment: .trailing)
+                    }.frame(maxWidth: .infinity, minHeight: 28, alignment: .trailing)
                 }
                 Section("Connection") {
                     LabeledContent("Status", value: model.status).lineLimit(1)
-                    Text(model.problem ?? " ").foregroundStyle(.red).lineLimit(1)
-                        .help(model.problem ?? "")
+                    if let problem = model.problem {
+                        Text(problem).foregroundStyle(.red).lineLimit(1).help(problem)
+                    }
                 }
                 Section("Notifications") {
                     Toggle("Local notifications", isOn: Binding(get: { model.notifications }, set: { value in

@@ -34,16 +34,18 @@ struct AccountForm: View {
     var body: some View {
         Form {
             if existing == nil {
-                TextField("Email", text: $email).focused($focus, equals: .email)
+                TextField("Email", text: $email).textFieldStyle(.roundedBorder).focused($focus, equals: .email)
             } else {
                 LabeledContent("Email", value: email)
                 Text("The email is the account ID and cannot be changed. To use another email, delete the account and add it again.")
                     .font(.caption).foregroundStyle(.secondary)
             }
-            TextField("Password", text: $password).focused($focus, equals: .password)
-            TextField("Proxy", text: $proxyURL, prompt: Text("socks5h://user:pass@host:port")).focused($focus, equals: .proxy)
+            TextField("Password", text: $password).textFieldStyle(.roundedBorder).focused($focus, equals: .password)
+            TextField("Proxy", text: $proxyURL, prompt: Text("socks5h://user:pass@host:port"))
+                .textFieldStyle(.roundedBorder).focused($focus, equals: .proxy)
             ActionNotice(action: action)
-            HStack {
+            HStack(spacing: 8) {
+                Spacer()
                 Button("Cancel") { dismiss() }
                 if existing == nil {
                     Button("Add Account") { action.run { try await add(.login) } }
@@ -51,8 +53,8 @@ struct AccountForm: View {
                 } else {
                     Button("Save") { action.run { try await update() } }
                 }
-            }
-        }.formStyle(.grouped).frame(width: 460).disabled(action.busy).interactiveDismissDisabled(action.busy)
+            }.frame(minHeight: 28)
+        }.formStyle(.grouped).frame(width: 420).disabled(action.busy).interactiveDismissDisabled(action.busy)
     }
 
     private func add(_ page: LoginPage) async throws {
@@ -141,13 +143,13 @@ struct LoginSheet: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading) {
-            HStack {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
                 Text("\(title): \(account.label)").font(.headline)
                 Spacer()
                 Button("Close") { dismiss() }.keyboardShortcut(.cancelAction)
                 Button("Done") { action.run { try await finish() } }.disabled(action.busy)
-            }
+            }.frame(minHeight: 28)
             Group {
                 if let message = action.error ?? note {
                     Text(message).foregroundStyle(.red).textSelection(.enabled)
