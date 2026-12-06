@@ -33,7 +33,6 @@ private struct LegendFlow: Layout {
     }
 }
 
-/// Values of every shown entity on the hovered day. It never takes the pointer, so hovering stays smooth.
 private struct HoverCard: View {
     struct Line: Identifiable {
         let id: String
@@ -115,7 +114,6 @@ struct SnapshotCurvesView: View {
 
     private func axisNumber(_ value: Double) -> String { CompactNumber.format(value) }
 
-    /// The plotted day closest to the pointer, so hovering between two points still picks one.
     private func nearestDay(_ date: Date?, among points: [ChartPoint]) -> String? {
         guard let date else { return nil }
         return points.min { abs($0.date.timeIntervalSince(date)) < abs($1.date.timeIntervalSince(date)) }?.point.day
@@ -130,7 +128,6 @@ struct SnapshotCurvesView: View {
         }
     }
 
-    /// Entity IDs by latest holding, largest first. The ID breaks ties, so the order and the colors stay stable.
     private func legendOrder(_ points: [SnapshotCurvePoint]) -> [String] {
         var latest: [String: (day: String, units: Double)] = [:]
         for point in points where point.day >= (latest[point.entityId]?.day ?? "") {

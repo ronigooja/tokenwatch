@@ -36,9 +36,6 @@ final class ActionState {
     }
 }
 
-/// Status line under a toolbar. It always occupies its row (spinner slot and minimum height), so progress
-/// appearing or disappearing never moves the content below it. Pages with a `RefreshButton` pass
-/// `showsProgress: false` because the button shows the spinner.
 @MainActor
 struct ActionNotice: View {
     let action: ActionState
@@ -53,7 +50,6 @@ struct ActionNotice: View {
     }
 }
 
-/// The one refresh control for every page: icon only, fixed size, the spinner replaces the icon in place.
 @MainActor
 struct RefreshButton: View {
     let action: ActionState

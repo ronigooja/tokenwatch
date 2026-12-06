@@ -1,8 +1,6 @@
 import SwiftUI
 import TokenwatchCore
 
-/// Type a symbol or an ID; matching coins are offered below the field. `selection` holds the coin ID, or an empty
-/// string until the text resolves to exactly one coin (an exact ID, a picked suggestion, or a unique symbol).
 @MainActor
 struct CoinPicker: View {
     let coins: [Coin]
@@ -296,7 +294,6 @@ private struct JobForm: View {
     @State private var enabled = false
     @State private var action = ActionState()
 
-    /// The automatic snapshots job is a singleton. It can be edited (cycle, minimum, and enabled) but never created or converted here.
     private var isSnapshotJob: Bool { job?.kind == .snapshots }
 
     var body: some View {

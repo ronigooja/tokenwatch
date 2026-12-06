@@ -89,8 +89,6 @@ private enum SnapshotGrid {
 }
 
 private extension View {
-    /// `sortSlot` reserves the width of the header's sort arrow inside the column, so right-aligned values end
-    /// exactly where the header text ends. Rows pass it; headers draw the arrow in that slot.
     func snapshotColumn(width: CGFloat?, alignment: Alignment, sortSlot: Bool = false) -> some View {
         padding(.trailing, sortSlot ? SnapshotGrid.sortSlot : 0)
             .frame(minWidth: width ?? 0, maxWidth: width ?? .infinity, alignment: alignment)
@@ -98,7 +96,6 @@ private extension View {
     }
 }
 
-/// Sortable header. The sort indicator keeps its width when hidden, so headers never shift.
 @MainActor
 private struct SnapshotGridHeader<Field: Hashable>: View {
     let columns: [SnapshotColumn<Field>]
@@ -180,8 +177,6 @@ private struct RowHover: ViewModifier {
     }
 }
 
-/// Fixed-height status slot. The spinner and the error keep their places whether or not they are shown.
-/// Home passes `showsProgress: false` because its spinner lives in the Refresh icon slot.
 @MainActor
 struct SnapshotStatusLine: View {
     let action: ActionState
