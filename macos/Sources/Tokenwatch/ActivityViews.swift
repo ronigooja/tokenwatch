@@ -36,13 +36,6 @@ struct EventsView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
-                Spacer()
-                Button("Select All") { selection = Set(events.map(\.id)) }.disabled(events.isEmpty)
-                Button("Delete…", role: .destructive) { confirming = true }.disabled(selection.isEmpty)
-                RefreshButton(action: action) { action.run { try await load(applied) } }
-            }.frame(minHeight: 28).disabled(action.busy)
-            ActionNotice(action: action, showsProgress: false)
-            HStack(spacing: 8) {
                 CoinPicker(coins: coins, selection: $coin)
                 Picker("Level", selection: $draft.level) {
                     Text("All").tag(nil as Level?)
@@ -57,9 +50,11 @@ struct EventsView: View {
                 DateBound(title: "Through", date: $draft.end)
                 Spacer()
                 Button("Apply Filters") { action.run { try await apply(offset: 0) } }
+                RefreshButton(action: action) { action.run { try await load(applied) } }
             }
             .frame(minHeight: 28)
             .disabled(action.busy)
+            ActionNotice(action: action, showsProgress: false)
             HSplitView {
                 Table(events, selection: $selection) {
                     TableColumn("Time") { (event: Event) in Text(event.createdAt, format: .dateTime) }
@@ -73,14 +68,19 @@ struct EventsView: View {
                     details(event).frame(minWidth: 220, idealWidth: 260)
                 }
             }
-            Pager(page: applied.page, count: rows.count, busy: action.busy) { offset in
-                action.run {
-                    var filter = applied
-                    filter.page = Page(offset: offset)
-                    try await load(filter)
-                    selection = []
+            HStack(spacing: 8) {
+                Pager(page: applied.page, count: rows.count, busy: action.busy) { offset in
+                    action.run {
+                        var filter = applied
+                        filter.page = Page(offset: offset)
+                        try await load(filter)
+                        selection = []
+                    }
                 }
-            }
+                Spacer()
+                Button("Select All") { selection = Set(events.map(\.id)) }.disabled(events.isEmpty || action.busy)
+                Button("Delete…", role: .destructive) { confirming = true }.disabled(selection.isEmpty || action.busy)
+            }.frame(minHeight: 28)
         }
         .navigationTitle("Events")
         .confirmationDialog("Delete \(selection.count) selected event\(selection.count == 1 ? "" : "s")?", isPresented: $confirming) {
