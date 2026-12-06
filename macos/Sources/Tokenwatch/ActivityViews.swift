@@ -13,7 +13,9 @@ struct EventsView: View {
     @State private var maxUSD = ""
     @State private var rows: [Event] = []
     @State private var coins: [Coin] = []
-    @State private var selection: Int?
+    @State private var selection: Set<Int> = []
+    @State private var deletedIDs: Set<Int> = []
+    @State private var confirming = false
     @State private var action = ActionState()
 
     private var events: [Event] {
@@ -23,18 +25,31 @@ struct EventsView: View {
             if let id = model.eventFocus?.id, let event = model.recent.first(where: { $0.id == id }) { values[id] = event }
         }
         for event in rows { values[event.id] = event }
-        return values.values.map { model.changedEvents[$0.id] ?? $0 }.filter(applied.matches).sorted { $0.id > $1.id }
+        return values.values.map { model.changedEvents[$0.id] ?? $0 }
+            .filter { !deletedIDs.contains($0.id) && applied.matches($0) }.sorted { $0.id > $1.id }
+    }
+
+    private var kinds: [String] {
+        Array(Set(events.map(\.kind) + ["transfer", "balance_diff", "transfer_gap", "account_paused"])).sorted()
     }
 
     var body: some View {
-        VStack(alignment: .leading) {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Button("Select All") { selection = Set(events.map(\.id)) }.disabled(events.isEmpty)
+                Button("Delete…", role: .destructive) { confirming = true }.disabled(selection.isEmpty)
+                Spacer()
+                RefreshButton(action: action) { action.run { try await load(applied) } }
+            }.frame(minHeight: 28).disabled(action.busy)
+            Text(model.status).font(.caption).foregroundStyle(.secondary)
+            ActionNotice(action: action, showsProgress: false)
             HStack {
                 CoinPicker(coins: coins, selection: $coin)
                 Picker("Level", selection: $draft.level) {
                     Text("All").tag(nil as Level?)
                     ForEach(Level.allCases, id: \.self) { level in Text(level.rawValue).tag(Optional(level)) }
                 }
-                TextField("Event type", text: $kind)
+                SuggestionField(title: "Event type", candidates: kinds, text: $kind)
                 TextField("Min USD", text: $minUSD)
                 TextField("Max USD", text: $maxUSD)
             }
@@ -43,14 +58,9 @@ struct EventsView: View {
                 DateBound(title: "Through", date: $draft.end)
                 Spacer()
                 Button("Apply Filters") { action.run { try await apply(offset: 0) } }
-                RefreshButton(action: action) { action.run { try await load(applied) } }
             }
             .frame(minHeight: 28)
             .disabled(action.busy)
-            Text("USD filters use absolute amounts on loaded events. The live stream contains push-enabled events only.")
-                .font(.caption).foregroundStyle(.secondary)
-            Text(model.status).font(.caption).foregroundStyle(.secondary)
-            ActionNotice(action: action, showsProgress: false)
             HSplitView {
                 Table(events, selection: $selection) {
                     TableColumn("Time") { (event: Event) in Text(event.createdAt, format: .dateTime) }
@@ -59,9 +69,8 @@ struct EventsView: View {
                     TableColumn("Level") { (event: Event) in
                         Text(event.level.rawValue).foregroundStyle(event.level == .important ? Color.red : Color.primary)
                     }
-                    TableColumn("Read") { (event: Event) in Text(event.readAt == nil ? "Unread" : "Read") }.width(60)
                 }.frame(minWidth: 460)
-                if let event = events.first(where: { $0.id == selection }) {
+                if selection.count == 1, let event = events.first(where: { selection.contains($0.id) }) {
                     details(event).frame(minWidth: 220, idealWidth: 260)
                 }
             }
@@ -70,11 +79,22 @@ struct EventsView: View {
                     var filter = applied
                     filter.page = Page(offset: offset)
                     try await load(filter)
-                    selection = nil
+                    selection = []
                 }
             }
         }
         .navigationTitle("Events")
+        .confirmationDialog("Delete \(selection.count) selected event\(selection.count == 1 ? "" : "s")?", isPresented: $confirming) {
+            Button("Delete Events", role: .destructive) {
+                let ids = selection
+                action.run {
+                    _ = try await client.deleteEvents(ids: Array(ids))
+                    deletedIDs.formUnion(ids)
+                    rows.removeAll { ids.contains($0.id) }
+                    selection = []
+                }
+            }
+        }
         .task { await action.load { try await load(applied) } }
         .task { coins = (try? await client.coins()) ?? [] }
         .onChange(of: model.streamState) { _, state in
@@ -82,7 +102,7 @@ struct EventsView: View {
         }
         .onChange(of: model.eventFocus, initial: true) { _, focus in
             guard let focus else { return }
-            selection = focus.id
+            selection = [focus.id]
             if applied != EventFilter() {
                 applied = EventFilter()
                 rows = []
@@ -103,7 +123,7 @@ struct EventsView: View {
         try validateBounds(filter.start, filter.end, "Time")
         filter.page = Page(offset: offset)
         try await load(filter)
-        selection = nil
+        selection = []
     }
 
     private func load(_ filter: EventFilter) async throws {
@@ -123,9 +143,6 @@ struct EventsView: View {
                 LabeledContent("Last seen", value: event.lastAt.formatted())
                 LabeledContent("Count", value: String(event.count))
                 LabeledContent("USD", value: usd(event.usd))
-                Button(event.readAt == nil ? "Mark Read" : "Mark Unread") {
-                    action.run { try await model.mark(event) }
-                }.disabled(action.busy)
                 Divider()
                 Text(jsonText(event.data)).font(.system(.caption, design: .monospaced)).textSelection(.enabled)
             }.padding(10)
@@ -151,7 +168,12 @@ struct TransfersView: View {
     @State private var selection: String?
 
     var body: some View {
-        VStack(alignment: .leading) {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Spacer()
+                RefreshButton(action: action) { action.run { try await load(applied) } }
+            }.frame(minHeight: 28).disabled(action.busy)
+            ActionNotice(action: action, showsProgress: false)
             HStack {
                 CoinPicker(coins: coins, selection: $coin)
                 TextField("Min USD", text: $minUSD)
@@ -164,9 +186,9 @@ struct TransfersView: View {
                 }
             }
             HStack {
-                TextField("Entity", text: $entity)
+                SuggestionField(title: "Entity", candidates: rows.flatMap { [$0.fromEntity, $0.toEntity].compactMap { $0 } }, text: $entity)
                 TextField("Address", text: $address)
-                TextField("Chain", text: $chain)
+                SuggestionField(title: "Chain", candidates: rows.compactMap(\.chain), text: $chain)
                 TextField("Transaction hash", text: $hash)
             }
             HStack {
@@ -174,10 +196,8 @@ struct TransfersView: View {
                 DateBound(title: "Through", date: $draft.end)
                 Spacer()
                 Button("Apply Filters") { action.run { try await apply() } }
-                RefreshButton(action: action) { action.run { try await load(applied) } }
             }
             .frame(minHeight: 28).disabled(action.busy)
-            ActionNotice(action: action, showsProgress: false)
             transferTable
             Text(rows.first(where: { $0.id == selection }).map { $0.txhash ?? "No transaction hash" } ?? " ")
                 .font(.caption.monospaced()).lineLimit(1).textSelection(.enabled)
@@ -231,5 +251,35 @@ struct TransfersView: View {
         rows = try await client.transfers(filter)
         applied = filter
         selection = nil
+    }
+}
+
+private struct SuggestionField: View {
+    let title: String
+    let candidates: [String]
+    @Binding var text: String
+    @State private var suggesting = false
+    @FocusState private var focused: Bool
+
+    private var matches: [String] {
+        let query = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return [] }
+        return Array(Set(candidates.filter { $0.localizedCaseInsensitiveContains(query) })).sorted().prefix(8).map { $0 }
+    }
+
+    var body: some View {
+        TextField(title, text: $text)
+            .focused($focused)
+            .onChange(of: text) { _, _ in suggesting = focused && !matches.isEmpty }
+            .onChange(of: focused) { _, value in suggesting = value && !matches.isEmpty }
+            .popover(isPresented: $suggesting, arrowEdge: .bottom) {
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(matches, id: \.self) { match in
+                        Button(match) { text = match; suggesting = false }
+                            .buttonStyle(.plain).padding(.horizontal, 10).padding(.vertical, 4)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }.padding(.vertical, 4).frame(minWidth: 260)
+            }
     }
 }
