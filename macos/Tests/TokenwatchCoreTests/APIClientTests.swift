@@ -497,7 +497,7 @@ final class APIClientTests: XCTestCase {
         let job = try APIClient.decoder().decode(Job.self, from: Data(scheduled.utf8))
         XCTAssertEqual(job.kind, .snapshots)
         XCTAssertFalse(JobKind.editable.contains(.snapshots))
-        XCTAssertEqual(Set(JobKind.editable), Set(JobKind.allCases).subtracting([.snapshots]))
+        XCTAssertEqual(JobKind.editable, [.coinCatalog])
     }
 
     func testSnapshotCycleJobEncodesBackendShape() throws {
