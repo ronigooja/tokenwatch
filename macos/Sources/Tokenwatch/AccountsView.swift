@@ -28,11 +28,10 @@ struct AccountsView: View {
                 Text("Upstream Accounts").font(.headline)
                 Spacer()
                 Button("Add Account") { adding = true }
-            }
-            if !signedOut.isEmpty {
-                Label("Login required: \(signedOut.map(\.label).joined(separator: ", "))", systemImage: "exclamationmark.octagon.fill")
-                    .font(.headline).foregroundStyle(.red)
-            }
+                RefreshButton(action: action) { action.run { try await load() } }
+            }.frame(minHeight: 28).disabled(action.busy)
+            Label("Login required: \(signedOut.map(\.label).joined(separator: ", "))", systemImage: "exclamationmark.octagon.fill")
+                .font(.headline).foregroundStyle(.red).lineLimit(1).opacity(signedOut.isEmpty ? 0 : 1)
             Table(accounts, selection: $selection) {
                 TableColumn("Account") { (account: Account) in Text(account.label) }
                     .width(min: 180, ideal: 260)
@@ -58,9 +57,9 @@ struct AccountsView: View {
                     Button(account.status == .paused ? "Resume" : "Pause") { action.run { try await setPaused(account) } }
                     Button("Delete…", role: .destructive) { confirmingDelete = true }.disabled(account.managed != true)
                 }
-            }.disabled(action.busy)
+            }.frame(minHeight: 28).disabled(action.busy)
             VStack(alignment: .leading) {
-                ActionNotice(action: action)
+                ActionNotice(action: action, showsProgress: false)
                 if let account = selected {
                     if let event = lastPause[account.id], case .string(let reason)? = event.data["reason"] {
                         Text("Last pause alert: \(reason) · \(event.createdAt.formatted())")

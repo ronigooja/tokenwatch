@@ -12,6 +12,7 @@ struct EventsView: View {
     @State private var minUSD = ""
     @State private var maxUSD = ""
     @State private var rows: [Event] = []
+    @State private var coins: [Coin] = []
     @State private var selection: Int?
     @State private var action = ActionState()
 
@@ -28,7 +29,7 @@ struct EventsView: View {
     var body: some View {
         VStack(alignment: .leading) {
             HStack {
-                TextField("Coin ID", text: $coin)
+                CoinPicker(coins: coins, selection: $coin)
                 Picker("Level", selection: $draft.level) {
                     Text("All").tag(nil as Level?)
                     ForEach(Level.allCases, id: \.self) { level in Text(level.rawValue).tag(Optional(level)) }
@@ -42,12 +43,14 @@ struct EventsView: View {
                 DateBound(title: "Through", date: $draft.end)
                 Spacer()
                 Button("Apply Filters") { action.run { try await apply(offset: 0) } }
+                RefreshButton(action: action) { action.run { try await load(applied) } }
             }
+            .frame(minHeight: 28)
             .disabled(action.busy)
             Text("USD filters use absolute amounts on loaded events. The live stream contains push-enabled events only.")
                 .font(.caption).foregroundStyle(.secondary)
             Text(model.status).font(.caption).foregroundStyle(.secondary)
-            ActionNotice(action: action)
+            ActionNotice(action: action, showsProgress: false)
             HSplitView {
                 Table(events, selection: $selection) {
                     TableColumn("Time") { (event: Event) in Text(event.createdAt, format: .dateTime) }
@@ -73,6 +76,7 @@ struct EventsView: View {
         }
         .navigationTitle("Events")
         .task { await action.load { try await load(applied) } }
+        .task { coins = (try? await client.coins()) ?? [] }
         .onChange(of: model.streamState) { _, state in
             if state == .connected, applied.page.offset == 0 { action.run { try await load(applied) } }
         }
@@ -149,7 +153,7 @@ struct TransfersView: View {
     var body: some View {
         VStack(alignment: .leading) {
             HStack {
-                TextField("Coin ID", text: $coin)
+                CoinPicker(coins: coins, selection: $coin)
                 TextField("Min USD", text: $minUSD)
                 TextField("Max USD", text: $maxUSD)
                 Picker("Direction", selection: $draft.direction) {
@@ -169,13 +173,14 @@ struct TransfersView: View {
                 DateBound(title: "From", date: $draft.start)
                 DateBound(title: "Through", date: $draft.end)
                 Spacer()
-                Button("Apply Filters") { action.run { try await apply() } }.disabled(action.busy)
+                Button("Apply Filters") { action.run { try await apply() } }
+                RefreshButton(action: action) { action.run { try await load(applied) } }
             }
-            ActionNotice(action: action)
+            .frame(minHeight: 28).disabled(action.busy)
+            ActionNotice(action: action, showsProgress: false)
             transferTable
-            if let row = rows.first(where: { $0.id == selection }) {
-                Text(row.txhash ?? "No transaction hash").font(.caption.monospaced()).textSelection(.enabled)
-            }
+            Text(rows.first(where: { $0.id == selection }).map { $0.txhash ?? "No transaction hash" } ?? " ")
+                .font(.caption.monospaced()).lineLimit(1).textSelection(.enabled)
             Pager(page: applied.page, count: rows.count, busy: action.busy) { offset in
                 action.run {
                     var filter = applied
