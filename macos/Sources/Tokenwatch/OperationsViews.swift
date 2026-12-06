@@ -209,7 +209,7 @@ struct JobsView: View {
         }.navigationTitle("Jobs")
             .task { await action.load { try await load() } }
             .sheet(item: $edit) { record in
-                JobForm(client: client, job: record.job, accounts: accounts, coins: coins) { job in
+                JobForm(client: client, job: record.job, accounts: accounts) { job in
                     jobs = (jobs.filter { $0.id != job.id } + [job]).sorted { $0.id < $1.id }
                     selectedJob = job.id
                     edit = nil
@@ -285,12 +285,10 @@ private struct JobForm: View {
     let client: APIClient
     let job: Job?
     let accounts: [Account]
-    let coins: [Coin]
     let onSave: (Job) -> Void
     @Environment(\.dismiss) private var dismiss
-    @State private var kind: JobKind = .transfers
+    @State private var kind: JobKind = .coinCatalog
     @State private var account = ""
-    @State private var coin = ""
     @State private var frequency = ""
     @State private var minimum = ""
     @State private var enabled = false
@@ -311,8 +309,7 @@ private struct JobForm: View {
                 Picker("Job type", selection: $kind) {
                     ForEach(JobKind.editable, id: \.self) { item in Text(item.rawValue).tag(item) }
                 }
-                AccountPicker(accounts: accounts, selection: $account, anyAccountLabel: kind == .transfers ? nil : "Any account")
-                if kind == .transfers { CoinPicker(coins: coins, selection: $coin) }
+                AccountPicker(accounts: accounts, selection: $account, anyAccountLabel: "Any account")
             }
             TextField(isSnapshotJob ? "Cycle (seconds)" : "Frequency (seconds)", text: $frequency)
             Toggle("Enabled", isOn: $enabled)
@@ -320,26 +317,14 @@ private struct JobForm: View {
             HStack {
                 Button("Cancel") { dismiss() }
                 Button("Save Job") { action.run { try await save() } }
-                    .disabled(kind == .transfers && (account.isEmpty || coin.isEmpty))
             }
         }.formStyle(.grouped).frame(width: 420).disabled(action.busy).interactiveDismissDisabled(action.busy)
             .onAppear {
-                guard let job else { account = defaultAccount(for: .transfers); return }
-                kind = job.kind; account = job.accountId ?? ""; coin = job.coinId ?? ""
+                guard let job else { return }
+                kind = job.kind; account = job.accountId ?? ""
                 frequency = String(job.intervalSeconds); minimum = job.options.balanceMin.map { String($0) } ?? ""
                 enabled = job.enabled
             }
-            .onChange(of: kind) { _, newKind in
-                if newKind == .transfers, account.isEmpty { account = defaultAccount(for: .transfers) }
-            }
-            .onChange(of: accounts.map(\.id)) { _, _ in
-                if kind == .transfers, account.isEmpty { account = defaultAccount(for: .transfers) }
-            }
-    }
-
-    /// Transfers jobs must name an account; other kinds default to any active account.
-    private func defaultAccount(for kind: JobKind) -> String {
-        kind == .transfers ? accounts.first?.id ?? "" : ""
     }
 
     private func save() async throws {
@@ -356,11 +341,8 @@ private struct JobForm: View {
         guard let interval = try frequency.nonnegative("Frequency"), interval > 0 else {
             throw InputError("Enter a frequency greater than zero.")
         }
-        let chosenAccount = account.nonblank
-        if kind == .transfers, chosenAccount == nil { throw InputError("Choose an account for a transfers job.") }
-        if kind == .transfers, coin.isEmpty { throw InputError("Choose a coin for a transfers job.") }
-        let body = JobInput(kind: kind, accountId: chosenAccount,
-                            coinId: kind == .transfers ? coin : nil,
+        let body = JobInput(kind: kind, accountId: account.nonblank,
+                            coinId: nil,
                             options: JobOptions(balanceMin: nil), intervalSeconds: interval, enabled: enabled)
         onSave(try await client.saveJob(body, id: job?.id))
     }
