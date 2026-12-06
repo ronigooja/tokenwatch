@@ -10,7 +10,8 @@ if [[ ! -f "$binary" || ! -x "$binary" || "$app" != *.app ]]; then
     exit 1
 fi
 
-mkdir -p "$app/Contents/MacOS"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+install -m 644 "$package_dir/scripts/AppIcon.icns" "$app/Contents/Resources/AppIcon.icns"
 install -m 755 "$binary" "$app/Contents/MacOS/Tokenwatch"
 install -m 644 "$package_dir/scripts/Info.plist" "$app/Contents/Info.plist"
 codesign --force --sign - "$app"
