@@ -31,6 +31,14 @@ private final class StubProtocol: URLProtocol {
             let valid = authorized && !query.contains { $0.name == "min_usd" || $0.name == "max_usd" }
             status = valid ? 200 : 401
             body = valid ? "[\(eventFixture)]" : #"{"detail":"Invalid bearer token"}"#
+        case ("GET", "/fixture/snapshot-curve") where query.allSatisfy({ $0.name != "entity_id" }) && query.contains { $0.name == "coin_id" } && query.count == 1:
+            let valid = authorized && query == [.init(name: "coin_id", value: "ABC")]
+            status = valid ? 200 : 422
+            body = valid ? """
+                {"coin_id":"ABC","snapshots":[{"at":"2026-01-02T00:00:00Z","truncated":false},{"at":"2026-01-04T08:00:00Z","truncated":false}],"series":{
+                "owner_a":[{"at":"2026-01-02T00:00:00Z","entity_id":"owner_a","entity_name":"Owner A","balance_unit":5}],
+                "kucoin":[{"at":"2026-01-04T08:00:00Z","entity_id":"kucoin","entity_name":"KuCoin","balance_unit":9}]}}
+                """ : #"{"detail":"Invalid curve request"}"#
         case ("GET", "/fixture/snapshot-curve"):
             let ids = query.filter { $0.name == "entity_id" }.compactMap(\.value)
             let valid = authorized && ids == ["owner_a", "owner+b"] && url.absoluteString.contains("owner%2Bb") &&
@@ -352,6 +360,17 @@ final class APIClientTests: XCTestCase {
         XCTAssertEqual(curve.snapshots[0].at, first)
         XCTAssertEqual(curve.snapshots[1].at, fractional)
         XCTAssertEqual(curve.snapshots.map(\.truncated), [true, false, false])
+    }
+
+    func testSnapshotCurveWithoutEntityIDsOmitsEntityQueryItems() async throws {
+        let api = try client()
+        let curve = try await api.snapshotCurve(coinID: "ABC")
+        XCTAssertEqual(Set(curve.series.keys), ["owner_a", "kucoin"])
+        XCTAssertEqual(curve.series["kucoin"]?.first?.entityName, "KuCoin")
+        XCTAssertEqual(curve.series["kucoin"]?.first?.balanceUnit, 9)
+        XCTAssertEqual(curve.snapshots.count, 2)
+        let empty = try await api.snapshotCurve(coinID: "ABC", entityIDs: [])
+        XCTAssertEqual(Set(empty.series.keys), ["owner_a", "kucoin"])
     }
 
     func testRuleJSONAndNoContentDelete() async throws {
