@@ -79,6 +79,22 @@ def add_bounds(query, column, lower, upper):
     return query
 
 
+def transfer_filters(query, filters):
+    query = add_bounds(query, Transfer.time, utc_naive(filters.start) if filters.start else None,
+                       utc_naive(filters.end) if filters.end else None)
+    query = add_bounds(query, Transfer.usd, filters.min_usd, filters.max_usd)
+    if filters.coin_id:
+        query = query.where(Transfer.id.in_(select(TransferCoin.transfer_id).where(TransferCoin.coin_id == filters.coin_id)))
+    if filters.entity:
+        query = query.where(or_(Transfer.from_entity == filters.entity, Transfer.to_entity == filters.entity))
+    if filters.address:
+        query = query.where(or_(Transfer.from_address == filters.address, Transfer.to_address == filters.address))
+    for field, value in ((Transfer.direction, filters.direction), (Transfer.chain, filters.chain), (Transfer.txhash, filters.txhash)):
+        if value is not None:
+            query = query.where(field == value)
+    return query
+
+
 def resource(app, path, model, request_model, response_model, *, key="id", key_type=s.Ref,
              generated=False, validate=None, remove=None, validate_update=None, after_save=None):
     route = f"/{path}"
@@ -661,19 +677,9 @@ def create_app(settings=None, upstream=None, *, catalog_transport=None, run_sche
                        direction: s.TransferDirection | None = None, entity: str | None = None,
                        address: str | None = None, chain: str | None = None, txhash: str | None = None,
                        limit: Page = 100, offset: Offset = 0):
-        query = add_bounds(select(Transfer), Transfer.time, utc_naive(start) if start else None,
-                           utc_naive(end) if end else None)
-        query = add_bounds(query, Transfer.usd, min_usd, max_usd)
-        if coin_id:
-            query = query.where(select(TransferCoin.transfer_id).where(
-                TransferCoin.transfer_id == Transfer.id, TransferCoin.coin_id == coin_id).exists())
-        if entity:
-            query = query.where(or_(Transfer.from_entity == entity, Transfer.to_entity == entity))
-        if address:
-            query = query.where(or_(Transfer.from_address == address, Transfer.to_address == address))
-        for field, value in ((Transfer.direction, direction), (Transfer.chain, chain), (Transfer.txhash, txhash)):
-            if value is not None:
-                query = query.where(field == value)
+        filters = s.TransferFilters(coin_id=coin_id, start=start, end=end, min_usd=min_usd, max_usd=max_usd,
+                                    direction=direction, entity=entity, address=address, chain=chain, txhash=txhash)
+        query = transfer_filters(select(Transfer), filters)
         rows = db.scalars(query.order_by(Transfer.time.desc(), Transfer.id.desc()).offset(offset).limit(limit)).all()
         ids = {row.id: [] for row in rows}
         for transfer_id, symbol in db.execute(select(TransferCoin.transfer_id, TransferCoin.coin_id).where(
@@ -681,6 +687,29 @@ def create_app(settings=None, upstream=None, *, catalog_transport=None, run_sche
             ids[transfer_id].append(symbol)
         return [{key: (ids[row.id] if key == "coin_ids" else getattr(row, key)) for key in s.TransferOut.model_fields}
                 for row in rows]
+
+    @app.get("/transfers/count", response_model=s.TransferCount, dependencies=auth, operation_id="count_transfers")
+    def count_transfers(db: DB, filters: Annotated[s.TransferFilters, Query()]):
+        return {"count": db.scalar(transfer_filters(select(func.count()).select_from(Transfer), filters))}
+
+    @app.post("/transfers/delete", response_model=s.DeleteEventsResult, dependencies=auth, operation_id="delete_transfers")
+    def delete_transfers(body: s.DeleteTransfersInput, db: DB):
+        values = body.model_dump(include=set(s.TransferFilters.model_fields))
+        if not body.all and not any(value is not None and (key not in ("entity", "address") or bool(value))
+                                    for key, value in values.items()):
+            raise HTTPException(422, "At least one filter or all=true is required")
+        db.execute(text("BEGIN IMMEDIATE"))
+        count = db.scalar(transfer_filters(select(func.count()).select_from(Transfer), body))
+        if count != body.expected_count:
+            raise HTTPException(409, f"Expected {body.expected_count} transfers, found {count}")
+        ids = transfer_filters(select(Transfer.id), body).limit(1000)
+        deleted = 0
+        while True:
+            result = db.execute(delete(Transfer).where(Transfer.id.in_(ids)).execution_options(synchronize_session=False))
+            deleted += result.rowcount
+            if not result.rowcount:
+                break
+        return {"deleted": deleted}
 
     @app.get("/events", response_model=list[s.EventOut], dependencies=auth)
     def list_events(db: DB, level: s.Level | None = None, kind: str | None = None, coin_id: s.CoinRef | None = None,

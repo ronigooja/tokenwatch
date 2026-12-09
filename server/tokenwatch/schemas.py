@@ -292,6 +292,28 @@ class TransferOut(Schema):
     gap: bool
 
 
+class TransferFilters(Schema):
+    coin_id: CoinRef | None = None
+    start: datetime | None = None
+    end: datetime | None = None
+    min_usd: NonNegative | None = None
+    max_usd: NonNegative | None = None
+    direction: TransferDirection | None = None
+    entity: str | None = None
+    address: str | None = None
+    chain: str | None = None
+    txhash: str | None = None
+
+
+class DeleteTransfersInput(TransferFilters):
+    expected_count: Annotated[int, Field(ge=0, strict=True)]
+    all: bool = False
+
+
+class TransferCount(Schema):
+    count: int
+
+
 class EventOut(Schema):
     id: int
     kind: str

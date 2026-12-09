@@ -24,6 +24,8 @@ Scheduler → browser pool → collectors → store → rule engine → events �
 
 Authenticated `POST /events/delete` deletes up to 1000 uniquely identified events and their push logs, returning the number deleted; unknown IDs are ignored.
 
+Authenticated `GET /transfers/count` accepts the same filters as `GET /transfers` and returns the matching count. `POST /transfers/delete` accepts those filters in JSON with `expected_count`; it atomically deletes matches and their coin links only if the count agrees, otherwise returns 409. An unfiltered delete requires `all: true`.
+
 ## Transfer rules
 
 Authenticated `POST /rules` and `PUT /rules/{resource_id}` accept `min_usd_exclusive` (USD must be strictly greater), `to_labels_include`, `from_entities_exclude`, `from_labels_exclude`, and `transfer_after_unix` under `conditions`. Labels and sender entity IDs use exact, case-sensitive matching. Missing recipient labels do not match a label inclusion; missing sender labels or entity IDs do not trigger an exclusion. An unattributed sender may still belong to an excluded entity. [Arkham field mapping](arkham-upstream.md#transfer-fields-used) applies at collection time; labels are included in matching event data, not stored in transfer history.

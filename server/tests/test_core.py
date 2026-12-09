@@ -14,7 +14,7 @@ from tokenwatch.api import create_app
 from tokenwatch.collectors import Collectors
 from tokenwatch.config import Settings, load_settings
 from tokenwatch.db import (Account, Coin, Event, Exclusion,
-                           Job, PushLog, Rule, Subscription, Transfer, TransferCursor, open_store)
+                           Job, PushLog, Rule, Subscription, Transfer, TransferCoin, TransferCursor, open_store)
 from tokenwatch.scheduler import AccountUnavailable, RequestGate, Scheduler
 from tokenwatch.upstream import AuthRequired, BadResponse, Blocked, RateLimited, RequestRejected
 
@@ -613,6 +613,32 @@ def test_api_crud_filters_and_socket(settings):
         assert client.get("/events", params={"read": "false"}).json() == []
         with app.state.store() as db:
             assert db.scalar(select(PushLog.event_id)) == event["id"]
+
+
+def test_transfer_count_and_delete(settings):
+    app = create_app(settings, FakeUpstream(), catalog_transport=httpx.MockTransport(lambda request: httpx.Response(500)), run_scheduler=False)
+    with TestClient(app, headers={"Authorization": "Bearer test-token"}) as client:
+        with app.state.store.begin() as db:
+            assert db.scalar(text("PRAGMA foreign_keys")) == 1
+            db.add_all([Transfer(id=str(i), txhash=f"tx{i}", chain="eth" if i < 2 else "sol",
+                                 from_address="sender", to_address="recipient", from_entity="entity",
+                                 direction="inbound", usd=i * 100, time=datetime(2026, 1, i + 1), gap=False)
+                        for i in range(3)])
+            db.flush()
+            db.add_all([TransferCoin(transfer_id=str(i), coin_id="ABC" if i < 2 else "XYZ") for i in range(3)])
+        for params in ({}, {"coin_id": "ABC"}, {"start": "2026-01-02T00:00:00Z", "max_usd": 200},
+                       {"direction": "inbound", "entity": "entity", "address": "recipient"},
+                       {"chain": "eth", "txhash": "tx1", "min_usd": 100}, {"coin_id": "missing"}):
+            assert client.get("/transfers/count", params=params).json()["count"] == len(client.get("/transfers", params=params).json())
+        assert client.post("/transfers/delete", json={"expected_count": 3}).status_code == 422
+        assert client.post("/transfers/delete", json={"entity": "", "expected_count": 3}).status_code == 422
+        assert client.post("/transfers/delete", json={"coin_id": "ABC", "expected_count": 1}).status_code == 409
+        assert client.get("/transfers/count").json() == {"count": 3}
+        assert client.post("/transfers/delete", json={"coin_id": "ABC", "expected_count": 2}).json() == {"deleted": 2}
+        with app.state.store() as db:
+            assert db.scalars(select(TransferCoin.transfer_id)).all() == ["2"]
+        assert client.post("/transfers/delete", json={"all": True, "expected_count": 1}).json() == {"deleted": 1}
+        assert client.post("/transfers/delete", json={"all": True, "expected_count": 0}, headers={"Authorization": ""}).status_code == 401
 
 
 def test_delete_events(settings):
