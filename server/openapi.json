@@ -2483,14 +2483,21 @@
           {
             "name": "entity_id",
             "in": "query",
-            "required": true,
+            "required": false,
             "schema": {
-              "type": "array",
-              "items": {
-                "type": "string"
-              },
-              "minItems": 1,
-              "maxItems": 100,
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "minItems": 1,
+                  "maxItems": 100
+                },
+                {
+                  "type": "null"
+                }
+              ],
               "title": "Entity Id"
             }
           },

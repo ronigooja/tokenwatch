@@ -708,19 +708,21 @@ def create_app(settings=None, upstream=None, *, catalog_transport=None, run_sche
         return row
 
     @app.get("/snapshot-curve", response_model=s.BalanceCurve, dependencies=auth)
-    def snapshot_curve(coin_id: str, entity_id: Annotated[list[str], Query(min_length=1, max_length=100)], db: DB,
+    def snapshot_curve(coin_id: str, db: DB, entity_id: Annotated[list[str] | None, Query(min_length=1, max_length=100)] = None,
                        start: date | None = None, end: date | None = None):
         day = func.date(Snapshot.created_at)
         chosen = add_bounds(select(Snapshot.id.label("id"), Snapshot.created_at.label("at"),
             Snapshot.truncated.label("truncated")).where(Snapshot.automatic_pricing_id == coin_id), day,
             start.isoformat() if start else None, end.isoformat() if end else None).subquery()
         snapshots = db.execute(select(chosen.c.at, chosen.c.truncated).order_by(chosen.c.at, chosen.c.id)).mappings().all()
-        series = {entity: [] for entity in entity_id}
-        rows = db.execute(select(chosen.c.at, SnapshotRow.entity_id, SnapshotRow.entity_name, SnapshotRow.balance_unit)
-            .join(SnapshotRow, SnapshotRow.snapshot_id == chosen.c.id)
-            .where(SnapshotRow.entity_id.in_(entity_id)).order_by(chosen.c.at, chosen.c.id)).mappings()
+        series = {entity: [] for entity in entity_id or []}
+        query = select(chosen.c.at, SnapshotRow.entity_id, SnapshotRow.entity_name, SnapshotRow.balance_unit).join(
+            SnapshotRow, SnapshotRow.snapshot_id == chosen.c.id)
+        if entity_id is not None:
+            query = query.where(SnapshotRow.entity_id.in_(entity_id))
+        rows = db.execute(query.order_by(chosen.c.at, chosen.c.id)).mappings()
         for row in rows:
-            series[row.entity_id].append(row)
+            series.setdefault(row.entity_id, []).append(row)
         return {"coin_id": coin_id, "snapshots": snapshots, "series": series}
 
     @app.get("/snapshot-coins", response_model=list[s.SnapshotCoinOut], dependencies=auth)

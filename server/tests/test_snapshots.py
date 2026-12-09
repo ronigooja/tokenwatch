@@ -553,5 +553,13 @@ def test_snapshot_curve_all_snapshots_gaps_bounds_and_auth(settings):
         assert client.get('/snapshot-curve', params=params + [('start', '2026-01-02')]).json()['series']['e'] == []
         assert client.get('/snapshot-curve', params=params + [('end', '2026-01-01')]).json()['snapshots'] == result['snapshots'][:3]
         assert client.get('/snapshot-curve', params={'coin_id': 'unknown', 'entity_id': 'e'}).json() == {'coin_id': 'unknown', 'snapshots': [], 'series': {'e': []}}
+        all_entities = client.get('/snapshot-curve', params={'coin_id': 'x'}).json()
+        assert all_entities['snapshots'] == result['snapshots']
+        assert all_entities['series']['e'] == result['series']['e']
+        assert all_entities['series']['other'] == [{'at': '2026-01-03T00:00:00Z', 'entity_id': 'other', 'entity_name': None, 'balance_unit': 3}]
+        assert set(client.get('/snapshot-curve', params={'coin_id': 'x', 'start': '2026-01-02'}).json()['series']) == {'other'}
+        assert set(client.get('/snapshot-curve', params={'coin_id': 'x', 'end': '2026-01-01'}).json()['series']) == {'e'}
+        assert client.get('/snapshot-curve', params={'coin_id': 'unknown'}).json() == {'coin_id': 'unknown', 'snapshots': [], 'series': {}}
+        assert client.get('/snapshot-curve', params=[('coin_id', 'x')] + [('entity_id', str(i)) for i in range(101)]).status_code == 422
         detail = client.get('/snapshots/2').json()['rows'][0]
         assert detail['prev_balance_unit'] is None and detail['prev_balance_usd'] is None and detail['token_balances'] is None
