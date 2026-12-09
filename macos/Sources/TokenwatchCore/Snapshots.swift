@@ -16,7 +16,9 @@ public struct SnapshotSortState<Field: Hashable & Sendable>: Equatable, Sendable
     }
 }
 
-public enum SnapshotCoinSort: Hashable, Sendable { case symbol, lastCaptured, holdings, change1d, change3d, change7d }
+public enum SnapshotCoinSort: Hashable, Sendable {
+    case symbol, lastCaptured, holdings, price, change24h, change1d, change3d, change7d
+}
 
 /// Compact amounts for the snapshot screens: `K`, `M`, `B`, `T`, `Qa`, `Qi` suffixes with two decimals, always English
 /// digits. Values beyond `Qi` stay in `Qi`.
@@ -40,6 +42,30 @@ public enum CompactNumber {
         let negative = value < 0 && text.contains(where: { $0 != "0" && $0 != "." && !$0.isLetter })
         if negative { return "-" + text }
         return signed && value > 0 ? "+" + text : text
+    }
+}
+
+/// USD spot price for the coin table. Whole-dollar-or-larger values keep cents; smaller values keep four significant
+/// digits so tiny prices such as `0.00001234` are not rounded to zero.
+public enum SnapshotPrice {
+    public static func format(_ value: Double) -> String {
+        guard value.isFinite else { return "–" }
+        let style = FloatingPointFormatStyle<Double>.Currency(code: "USD")
+            .locale(Locale(identifier: "en_US"))
+        if value == 0 || value.magnitude >= 1 {
+            return value.formatted(style.precision(.fractionLength(2)))
+        }
+        return value.formatted(style.precision(.significantDigits(1...4)))
+    }
+}
+
+/// Subtitle for the boost indicator, e.g. "Boosted until <date>, every 1 hr".
+public enum SnapshotBoost {
+    public static func helpText(until: Date, intervalSeconds: Int) -> String {
+        let duration = Duration.seconds(intervalSeconds)
+            .formatted(.units(allowed: [.days, .hours, .minutes, .seconds], width: .wide)
+                .locale(Locale(identifier: "en_US_POSIX")))
+        return "Boosted until \(until.formatted(date: .abbreviated, time: .shortened)), every \(duration)"
     }
 }
 
@@ -82,6 +108,12 @@ public enum SnapshotCoinIndex {
         case .holdings:
             return SnapshotOrdering.ordered(visible, ascending: sort.ascending, id: { $0.id },
                                             key: { (coin: SnapshotCoin) -> Double? in coin.holdingsUnits })
+        case .price:
+            return SnapshotOrdering.ordered(visible, ascending: sort.ascending, id: { $0.id },
+                                            key: { (coin: SnapshotCoin) -> Double? in coin.price })
+        case .change24h:
+            return SnapshotOrdering.ordered(visible, ascending: sort.ascending, id: { $0.id },
+                                            key: { (coin: SnapshotCoin) -> Double? in coin.change24HPercent })
         case .change1d:
             return SnapshotOrdering.ordered(visible, ascending: sort.ascending, id: { $0.id },
                                             key: { (coin: SnapshotCoin) -> Double? in coin.change1DPercent })

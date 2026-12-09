@@ -224,7 +224,7 @@ private let eventFixture = """
      "data":{"usd":250,"transfer_id":"tr-1","account_id":"fixture-account","entities":["owner_a"]}}
     """
 
-private let snapshotCoinsFixture = #"[{"id":"bitcoin-fixture","symbol":"BTC","last_captured_at":"2026-01-02T03:04:05Z","snapshot_count":3},{"id":"ethereum-fixture","symbol":"ETH","last_captured_at":null,"snapshot_count":0}]"#
+private let snapshotCoinsFixture = #"[{"id":"bitcoin-fixture","symbol":"BTC","last_captured_at":"2026-01-02T03:04:05Z","snapshot_count":3,"price":64000.5,"change_24h_percent":12.5,"price_at":"2026-01-02T03:04:00Z","boost_until":"2026-01-02T06:00:00Z","boost_interval_seconds":900},{"id":"ethereum-fixture","symbol":"ETH","last_captured_at":null,"snapshot_count":0,"price":null,"change_24h_percent":null,"price_at":null,"boost_until":null,"boost_interval_seconds":null}]"#
 
 private let snapshotListFixture = #"{"id":42,"created_at":"2026-01-02T03:04:05Z","interval":"7d","pricing_ids":["bitcoin-fixture"],"truncated":true}"#
 
@@ -244,6 +244,16 @@ final class APIClientTests: XCTestCase {
         XCTAssertEqual(coins.first?.snapshotCount, 3)
         XCTAssertNotNil(coins.first?.lastCapturedAt)
         XCTAssertNil(coins.last?.lastCapturedAt)
+        XCTAssertEqual(coins.first?.price, 64000.5)
+        XCTAssertEqual(coins.first?.change24HPercent, 12.5)
+        XCTAssertNotNil(coins.first?.priceAt)
+        XCTAssertEqual(coins.first?.boostIntervalSeconds, 900)
+        XCTAssertNotNil(coins.first?.boostUntil)
+        XCTAssertNil(coins.last?.price)
+        XCTAssertNil(coins.last?.change24HPercent)
+        XCTAssertNil(coins.last?.priceAt)
+        XCTAssertNil(coins.last?.boostUntil)
+        XCTAssertNil(coins.last?.boostIntervalSeconds)
         let history = try await api.snapshots(coinID: fixtureCoinID, page: Page(limit: 2, offset: 2))
         XCTAssertEqual(history.first?.id, 42)
         XCTAssertEqual(history.first?.truncated, true)

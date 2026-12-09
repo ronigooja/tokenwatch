@@ -240,6 +240,13 @@ public struct SnapshotCoin: Codable, Sendable, Hashable, Identifiable {
     public var change3DPercent: Double? = nil
     public var change7DUnits: Double? = nil
     public var change7DPercent: Double? = nil
+    public var price: Double? = nil
+    public var change24HPercent: Double? = nil
+    public var priceAt: Date? = nil
+    /// Set only while the coin's snapshot frequency is boosted.
+    public var boostUntil: Date? = nil
+    /// Set only while the coin's snapshot frequency is boosted.
+    public var boostIntervalSeconds: Int? = nil
 }
 
 /// `pricingIds` are decoded for interpretation only; pricing IDs are never displayed.

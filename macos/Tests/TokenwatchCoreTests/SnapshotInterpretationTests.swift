@@ -89,6 +89,33 @@ final class SnapshotInterpretationTests: XCTestCase {
         XCTAssertEqual(descending.map(\.id), ["late", "early", "none"])
     }
 
+    func testPriceFormattingKeepsSignificantDigitsForTinyPrices() {
+        XCTAssertEqual(SnapshotPrice.format(0.00001234), "$0.00001234")
+        XCTAssertEqual(SnapshotPrice.format(1.5), "$1.50")
+        XCTAssertEqual(SnapshotPrice.format(64000.5), "$64,000.50")
+        XCTAssertEqual(SnapshotPrice.format(.infinity), "–")
+    }
+
+    func testPriceAndChange24hSortPutMissingLastAndNeverTreatAsZero() throws {
+        let json = #"[{"id":"zero","symbol":"Z","last_captured_at":null,"snapshot_count":0,"price":0,"change_24h_percent":0},{"id":"missing","symbol":"M","last_captured_at":null,"snapshot_count":0,"price":null,"change_24h_percent":null},{"id":"up","symbol":"U","last_captured_at":null,"snapshot_count":0,"price":2,"change_24h_percent":-3.5}]"#
+        let coins = try APIClient.decoder().decode([SnapshotCoin].self, from: Data(json.utf8))
+        for ascending in [true, false] {
+            let price = SnapshotCoinIndex.matching(coins, query: "", sort: .init(field: .price, ascending: ascending))
+            XCTAssertEqual(price.last?.id, "missing")
+            let change = SnapshotCoinIndex.matching(coins, query: "", sort: .init(field: .change24h, ascending: ascending))
+            XCTAssertEqual(change.last?.id, "missing")
+        }
+        XCTAssertEqual(SnapshotCoinIndex.matching(coins, query: "", sort: .init(field: .price)).map(\.id), ["zero", "up", "missing"])
+        XCTAssertEqual(SnapshotCoinIndex.matching(coins, query: "", sort: .init(field: .change24h)).map(\.id), ["up", "zero", "missing"])
+    }
+
+    func testBoostHelpTextNamesEndAndInterval() {
+        let until = Date(timeIntervalSince1970: 1_800_000_000)
+        let text = SnapshotBoost.helpText(until: until, intervalSeconds: 900)
+        XCTAssertTrue(text.hasPrefix("Boosted until "))
+        XCTAssertTrue(text.hasSuffix(", every 15 minutes"))
+    }
+
     func testSortSelectionFlipsActiveColumnAndStartsOtherColumnsAscending() {
         let state = SnapshotSortState(field: SnapshotCoinSort.symbol)
         XCTAssertEqual(state.selecting(.symbol), SnapshotSortState(field: .symbol, ascending: false))
