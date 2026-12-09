@@ -13,7 +13,7 @@ from tokenwatch.db import Account, Coin, now
 from tokenwatch.upstream import AuthRequired, BadResponse, Blocked, RateLimited
 
 
-@pytest.mark.parametrize("span,expected", [(99, 89.1), (6000, 3600), (0, 3600)])
+@pytest.mark.parametrize("span,expected", [(99, 79.2), (6000, 3600), (0, 3600)])
 def test_first_transfer_window(core, span, expected):
     store, fake, clock, gate, collectors = core
     rows = [transfer(str(i)) for i in range(100)]
@@ -25,7 +25,7 @@ def test_first_transfer_window(core, span, expected):
     assert result - clock.value == pytest.approx(expected)
 
 
-def test_transfer_interval_uses_ten_percent_overlap(core):
+def test_transfer_interval_uses_twenty_percent_overlap(core):
     store, fake, clock, gate, collectors = core
     rate = 2
     rows = [transfer(str(i)) for i in range(100)]
@@ -34,7 +34,7 @@ def test_transfer_interval_uses_ten_percent_overlap(core):
         row["blockTimestamp"] = (origin + timedelta(seconds=i * 50 / 99)).isoformat()
     fake.responses.append({"transfers": rows})
     result = asyncio.run(collectors.transfers(SimpleNamespace(coin_id="ABC", account_id="a", interval_seconds=1)))
-    assert result - clock.value == pytest.approx(0.9 * 100 / rate)
+    assert result - clock.value == pytest.approx(0.8 * 100 / rate)
 
 
 @pytest.mark.parametrize("response,status", [({"id": "user"}, "logged_in"),

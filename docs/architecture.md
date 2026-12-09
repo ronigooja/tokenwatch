@@ -100,7 +100,7 @@ Account responses expose the last cached [session status](#session-status) and i
 
 - Each account is bound to one proxy; there is no direct-connection fallback. Why: avoid exposing the server IP and mixing identities.
 - Event rules, thresholds, and exclusions are data, not code. Why: they change without deployments.
-- Transfer polling targets 10% overlap between consecutive fetches of the visible window (the interval is 90% of the window divided by the estimated rate), subject to configured polling and account rate limits. The first rate estimate is the returned count divided by its timestamp span; fewer than two rows or zero span uses the maximum interval. Once a nonempty baseline exists, a nonempty fetch that reaches no known transfer ID marks a gap and raises an alert. Why: the upstream exposes only the newest transfers.
+- Transfer polling targets 20% overlap between consecutive fetches of the visible window (the interval is 80% of the window divided by the estimated rate), subject to configured polling and account rate limits. The first rate estimate is the returned count divided by its timestamp span; fewer than two rows or zero span uses the maximum interval. Once a nonempty baseline exists, a nonempty fetch that reaches no known transfer ID marks a gap and raises an alert. Why: the upstream exposes only the newest transfers.
 - A balance fetch that returns the full page size of 50 is flagged as possibly truncated: more entities may exist above the floor. It is never auto-paginated.
 - Snapshots and transfer history have configurable retention.
 # Blocked diagnostics

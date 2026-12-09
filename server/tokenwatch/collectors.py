@@ -14,7 +14,7 @@ from .upstream import BadResponse
 BALANCE_PATH = "/intelligence/entity_balance_changes"
 BALANCE_LIMIT = 50
 TRANSFER_LIMIT = 100
-TRANSFER_OVERLAP = 0.1
+TRANSFER_OVERLAP = 0.2
 
 
 def balance_params(interval, balance_min, pricing_ids):
