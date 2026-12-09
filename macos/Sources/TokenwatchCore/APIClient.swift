@@ -250,10 +250,12 @@ public struct APIClient: Sendable {
         try await decode(request(["transfers"], query: filter.queryItems))
     }
 
-    public func snapshotCurve(coinID: String, entityIDs: [String], start: String? = nil, end: String? = nil) async throws -> SnapshotCurve {
-        guard (1...100).contains(entityIDs.count) else { throw APIError.invalidPath }
+    /// Curves for the given entities, or for every entity in the coin's retained snapshots when `entityIDs` is nil or empty.
+    public func snapshotCurve(coinID: String, entityIDs: [String]? = nil, start: String? = nil, end: String? = nil) async throws -> SnapshotCurve {
+        let ids = entityIDs ?? []
+        guard ids.count <= 100 else { throw APIError.invalidPath }
         var query = [URLQueryItem(name: "coin_id", value: coinID)]
-        query += entityIDs.map { URLQueryItem(name: "entity_id", value: $0) }
+        query += ids.map { URLQueryItem(name: "entity_id", value: $0) }
         if let start { query.append(URLQueryItem(name: "start", value: start)) }
         if let end { query.append(URLQueryItem(name: "end", value: end)) }
         return try await decode(request(["snapshot-curve"], query: query))

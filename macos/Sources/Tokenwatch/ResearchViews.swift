@@ -102,8 +102,6 @@ struct SnapshotCurvesView: View {
 
     let client: APIClient
     let coin: SnapshotCoin
-    @State private var rows: [SnapshotRow] = []
-    @State private var selected: Set<String> = []
     @State private var hidden: Set<String> = []
     @State private var curve: SnapshotCurve?
     @State private var hasSnapshot = false
@@ -146,20 +144,26 @@ struct SnapshotCurvesView: View {
         }
     }
 
-    private func legendOrder(_ points: [SnapshotCurvePoint]) -> [String] {
-        var latest: [String: (at: Date, units: Double)] = [:]
-        for point in points where point.at >= (latest[point.entityId]?.at ?? .distantPast) {
-            latest[point.entityId] = (point.at, point.balanceUnit)
+    private func legendOrder(_ series: [String: [SnapshotCurvePoint]]) -> [String] {
+        let latest = series.mapValues { points in points.max { $0.at < $1.at }?.balanceUnit }
+        return series.keys.sorted { left, right in
+            switch (latest[left] ?? nil, latest[right] ?? nil) {
+            case let (a?, b?): return a == b ? left < right : a > b
+            case (_?, nil): return true
+            case (nil, _?): return false
+            case (nil, nil): return left < right
+            }
         }
-        return latest.keys.sorted { left, right in
-            let (a, b) = (latest[left]?.units ?? 0, latest[right]?.units ?? 0)
-            return a == b ? left < right : a > b
-        }
+    }
+
+    private var entityNames: [String: String] {
+        guard let curve else { return [:] }
+        return curve.series.compactMapValues { $0.compactMap(\.entityName).first }
     }
 
     private var points: [ChartPoint] {
         guard let curve else { return [] }
-        let names = Dictionary(rows.map { ($0.entityId, $0.entityName ?? $0.entityId) }, uniquingKeysWith: { first, _ in first })
+        let names = entityNames
         let positions = Dictionary(snapshotTimes.enumerated().map { ($0.element, $0.offset) }, uniquingKeysWith: { first, _ in first })
         return curve.series.keys.sorted().flatMap { id -> [ChartPoint] in
             var previous: Int?
@@ -182,12 +186,12 @@ struct SnapshotCurvesView: View {
             } else if loaded {
                 VStack(alignment: .leading, spacing: Metrics.gap) {
                     SnapshotStatusLine(action: curveAction, showsProgress: false)
-                    if let curve, points.isEmpty && !curveAction.busy {
+                    if curve != nil, points.isEmpty && !curveAction.busy {
                         Text("No data in range.").foregroundStyle(.secondary)
-                    } else if curve != nil {
+                    } else if let curve {
                         let allPoints = points
-                        let ids = legendOrder(allPoints.map(\.point))
-                        let names = Dictionary(allPoints.map { ($0.point.entityId, $0.label) }, uniquingKeysWith: { first, _ in first })
+                        let ids = legendOrder(curve.series)
+                        let names = entityNames
                         let range = ids.indices.map { colors[$0 % colors.count] }
                         LegendFlow {
                             ForEach(Array(ids.enumerated()), id: \.element) { index, id in
@@ -262,12 +266,10 @@ struct SnapshotCurvesView: View {
                         }
                         .environment(\.timeZone, DisplayTimeZone.timeZone(offsetSeconds: displayOffset))
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                        if let curve {
-                            let truncated = curve.snapshots.filter(\.truncated).map { snapshotStamp($0.at, offsetSeconds: displayOffset) }
-                            if !truncated.isEmpty {
-                                Text("Possibly truncated: \(truncated.joined(separator: ", "))")
-                                    .font(.caption).foregroundStyle(.orange)
-                            }
+                        let truncated = curve.snapshots.filter(\.truncated).map { snapshotStamp($0.at, offsetSeconds: displayOffset) }
+                        if !truncated.isEmpty {
+                            Text("Possibly truncated: \(truncated.joined(separator: ", "))")
+                                .font(.caption).foregroundStyle(.orange)
                         }
                     }
                 }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -278,25 +280,19 @@ struct SnapshotCurvesView: View {
             guard !loaded else { return }
             await initialAction.load {
                 let snapshots = try await client.snapshots(coinID: coin.id, page: Page(limit: 1, offset: 0))
-                if let snapshot = snapshots.first {
-                    let detail = try await client.snapshot(snapshot.id)
-                    try Task.checkCancellation()
-                    rows = detail.rows
-                    selected = Set(SnapshotSort.rows(rows, .init(field: .units, ascending: false)).prefix(10).map(\.entityId))
-                    hasSnapshot = true
-                }
+                try Task.checkCancellation()
+                hasSnapshot = !snapshots.isEmpty
                 loaded = true
             }
         }
-        .task(id: selected.sorted()) {
-            let ids = selected.sorted()
-            curve = nil
-            guard !ids.isEmpty else { return }
+        .task(id: loaded) {
+            guard loaded, hasSnapshot else { return }
             let action = ActionState()
             curveAction = action
             await action.load {
-                let result = try await client.snapshotCurve(coinID: coin.id, entityIDs: ids)
+                let result = try await client.snapshotCurve(coinID: coin.id)
                 try Task.checkCancellation()
+                hidden = Set(legendOrder(result.series).dropFirst(10))
                 curve = result
             }
         }
