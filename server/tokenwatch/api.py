@@ -1,6 +1,7 @@
 import asyncio
 import logging
 import secrets
+import time
 import unicodedata
 from collections import defaultdict
 from contextlib import asynccontextmanager, suppress
@@ -22,11 +23,12 @@ from . import schemas as s
 from .coins import CoinCatalog, SEARCH_PATH, deployment_keys, search_candidates, sync_coin
 from .hub import Hub
 from .collectors import Collectors, snapshot_coins
+from .prices import Prices
 from .config import load_settings
 from .login_session import LoginSessions
 from . import novnc, managed_login_navigation
-from .db import (Account, CatalogCache, CatalogExclusion, CatalogSettings, ChainObservation, Coin, CoinMapping, Event, Exclusion, FuturesMapping, Job, PushLog, Rule, Snapshot,
-                 SnapshotCapture, SnapshotRow, Subscription, Transfer, TransferCoin, now, open_store)
+from .db import (Account, CatalogCache, CatalogExclusion, CatalogSettings, ChainObservation, Coin, CoinMapping, CoinPrice, Event, Exclusion, FuturesMapping, Job, PushLog, Rule, Snapshot,
+                 SnapshotBoost, SnapshotCapture, SnapshotRow, Subscription, Transfer, TransferCoin, now, open_store)
 from .scheduler import AccountUnavailable, DistributionWait, RequestGate, Scheduler
 from .upstream import UpstreamError
 from .browser.config import AccountConfig, proxy_parts
@@ -252,6 +254,8 @@ def create_app(settings=None, upstream=None, *, catalog_transport=None, run_sche
                     scheduler = Scheduler(store, config, {
                         "transfers": collectors.transfers, "coin_catalog": catalog.refresh,
                         "snapshots": collectors.snapshots,
+                        "snapshot_boosts": collectors.snapshot_boosts,
+                        "prices": Prices(store, config, transport=catalog_transport).refresh,
                     }, gate=gate)
                     task = asyncio.create_task(scheduler.run())
             app.state.logins = LoginSessions(store, client, app.state.gate, config)
@@ -733,6 +737,19 @@ def create_app(settings=None, upstream=None, *, catalog_transport=None, run_sche
             func.coalesce(retained.c.count, 0).label("snapshot_count")).outerjoin(
                 coins, coins.c.id == ids.c.id).outerjoin(SnapshotCapture, SnapshotCapture.pricing_id == ids.c.id).outerjoin(
                 retained, retained.c.id == ids.c.id).order_by(symbol, ids.c.id)).mappings()]
+        prices = {}
+        for coin, price in db.execute(select(Coin, CoinPrice).join(CoinPrice).order_by(Coin.symbol, Coin.id)):
+            if coin.pricing_id:
+                prices.setdefault(coin.pricing_id, price)
+        stamp = time.time()
+        boosts = {boost.pricing_id: boost for boost in db.scalars(select(SnapshotBoost).where(SnapshotBoost.until > stamp))}
+        for coin in result:
+            price, boost = prices.get(coin["id"]), boosts.get(coin["id"])
+            coin.update(price=price.price if price else None,
+                        change_24h_percent=price.change_24h_percent if price else None,
+                        price_at=datetime.fromtimestamp(price.updated_at, timezone.utc) if price else None,
+                        boost_until=datetime.fromtimestamp(boost.until, timezone.utc) if boost else None,
+                        boost_interval_seconds=boost.interval_seconds if boost else None)
         # Rank snapshots once, then fetch only the four relevant daily snapshots in bulk.
         rows = db.execute(text("""
             WITH ranked AS (

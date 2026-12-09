@@ -3624,7 +3624,8 @@
             "enum": [
               "transfers",
               "coin_catalog",
-              "snapshots"
+              "snapshots",
+              "prices"
             ],
             "title": "Kind"
           },
@@ -3700,7 +3701,8 @@
             "enum": [
               "transfers",
               "coin_catalog",
-              "snapshots"
+              "snapshots",
+              "prices"
             ],
             "title": "Kind"
           },
@@ -4252,6 +4254,63 @@
             "type": "integer",
             "title": "Snapshot Count"
           },
+          "price": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price"
+          },
+          "change_24h_percent": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Change 24H Percent"
+          },
+          "price_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price At"
+          },
+          "boost_until": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Boost Until"
+          },
+          "boost_interval_seconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Boost Interval Seconds"
+          },
           "holdings_units": {
             "anyOf": [
               {
@@ -4337,6 +4396,11 @@
           "symbol",
           "last_captured_at",
           "snapshot_count",
+          "price",
+          "change_24h_percent",
+          "price_at",
+          "boost_until",
+          "boost_interval_seconds",
           "holdings_units",
           "change_1d_units",
           "change_1d_percent",

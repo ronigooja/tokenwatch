@@ -8,7 +8,7 @@ from sqlalchemy import select, text
 from test_core import balance, core, settings  # noqa: F401
 from tokenwatch.api import create_app
 from tokenwatch.collectors import BALANCE_PATH, Collectors
-from tokenwatch.db import Account, Coin, Exclusion, Job, Snapshot, SnapshotCapture, SnapshotRow, SnapshotSchedule, open_store
+from tokenwatch.db import Account, Coin, CoinPrice, Exclusion, Job, Snapshot, SnapshotBoost, SnapshotBoostSchedule, SnapshotCapture, SnapshotRow, SnapshotSchedule, open_store
 from tokenwatch.scheduler import RequestGate, Scheduler
 from tokenwatch.upstream import RateLimited
 
@@ -16,6 +16,40 @@ from tokenwatch.upstream import RateLimited
 @pytest.fixture
 def enable_snapshot_job():
     return True
+
+
+def test_boost_extra_slot_preserves_base_rotation(core):
+    store, fake, clock, gate, collectors = core
+    with store.begin() as db:
+        db.add(Coin(id="other", symbol="OTHER", pricing_id="other", status="supported"))
+        db.add(SnapshotBoost(pricing_id="abc", interval_seconds=100, until=5000))
+        job = db.scalar(select(Job).where(Job.kind == "snapshots"))
+        job.interval_seconds = 400
+        job_id = job.id
+    fake.responses.extend([[], [], []])
+    async def run():
+        with store() as db:
+            job = db.get(Job, job_id)
+        await collectors.snapshots(job)
+        with store() as db:
+            base_at = db.get(SnapshotSchedule, 1).next_slot_at
+            assert db.get(SnapshotCapture, "abc").last_attempt_at == 1000
+        clock.value = 1100
+        await collectors.snapshot_boosts(job)
+        with store() as db:
+            assert db.get(SnapshotSchedule, 1).next_slot_at == base_at == 1200
+            assert db.get(SnapshotCapture, "abc").last_attempt_at == 1000
+            assert db.get(SnapshotBoostSchedule, 1).next_slot_at == 1300
+        clock.value = 1200
+        await collectors.snapshots(job)
+        assert [call[2]["pricingIds"] for call in fake.calls] == ["abc", "abc", "other"]
+        with store.begin() as db:
+            db.get(SnapshotBoost, "abc").until = 1200
+        clock.value = 1300
+        with pytest.raises(Exception) as exc:
+            await collectors.snapshot_boosts(job)
+        assert getattr(exc.value, "reason", None) == "waiting_for_snapshot_boost"
+    asyncio.run(run())
 
 
 def test_automatic_snapshot_rotation_waits_failure_and_restart(core, settings):
@@ -271,6 +305,7 @@ def test_snapshot_api_filters_and_jobs(settings):
                 SnapshotRow(snapshot_id=2, entity_id="a", balance_unit=7, prev_balance_unit=3, token_balances=[]),
             ])
         changes = {f"change_{days}d_{kind}": None for days in (1, 3, 7) for kind in ("units", "percent")}
+        changes.update(price=None, change_24h_percent=None, price_at=None, boost_until=None, boost_interval_seconds=None)
         assert client.get("/snapshot-coins").json() == [
             {"id": exact_id, "symbol": "AAA", "last_captured_at": "2026-01-01T00:00:00Z", "snapshot_count": 2,
              "holdings_units": None, **changes},
@@ -281,6 +316,13 @@ def test_snapshot_api_filters_and_jobs(settings):
             {"id": "lost", "symbol": "OLD", "last_captured_at": "2026-01-01T00:00:00Z", "snapshot_count": 1,
              "holdings_units": None, **changes},
         ]
+        with app.state.store.begin() as db:
+            db.add_all([CoinPrice(coin_id="one", price=2, change_24h_percent=3, updated_at=1000),
+                        CoinPrice(coin_id="two", price=4, change_24h_percent=5, updated_at=2000),
+                        SnapshotBoost(pricing_id=exact_id, interval_seconds=3600, until=4102444800)])
+        priced = client.get("/snapshot-coins").json()[0]
+        assert (priced["price"], priced["change_24h_percent"], priced["price_at"]) == (4, 5, "1970-01-01T00:33:20Z")
+        assert priced["boost_interval_seconds"] == 3600 and priced["boost_until"] == "2100-01-01T00:00:00Z"
         for params, ids in (({"coin_id": exact_id}, [4, 2]),
                             ({"coin_id": exact_id, "limit": 1, "offset": 1}, [2]),
                             ({"coin_id": exact_id.lower()}, []), ({"coin_id": exact_id.strip()}, []),
@@ -303,7 +345,7 @@ def test_snapshot_api_filters_and_jobs(settings):
                            "balance_usd": None, "prev_balance_unit": 3, "prev_balance_usd": None, "token_balances": []}
         assert client.get("/snapshots/1").status_code == 404
         assert client.post("/snapshots", json={}).status_code == 405
-        job, = client.get("/jobs").json()
+        job, = [job for job in client.get("/jobs").json() if job["kind"] == "snapshots"]
         assert job["kind"] == "snapshots" and job["enabled"]
         url = f"/jobs/{job['id']}"
         update = {"kind": "snapshots", "interval_seconds": 600, "enabled": True, "options": {"balance_min": 10}}
@@ -355,7 +397,7 @@ def test_v8_migration_removes_manual_snapshots_and_seeds_once(settings):
     store.kw["bind"].dispose()
     migrated = open_store(settings.database)
     with migrated.begin() as db:
-        assert db.scalar(text("PRAGMA user_version")) == 12
+        assert db.scalar(text("PRAGMA user_version")) == 13
         assert db.get(Snapshot, 7) is None
         assert db.get(SnapshotRow, (7, "entity")) is None
         job = db.scalar(select(Job).where(Job.kind == "snapshots"))
@@ -401,7 +443,7 @@ def test_v9_migration_removes_only_manual_snapshots_and_their_rows(settings):
     for _ in range(2):
         migrated = open_store(settings.database)
         with migrated() as db:
-            assert db.scalar(text("PRAGMA user_version")) == 12
+            assert db.scalar(text("PRAGMA user_version")) == 13
             assert db.scalar(text("PRAGMA foreign_keys")) == 1
             assert db.execute(text("PRAGMA foreign_key_check")).all() == []
             first, second = db.scalars(select(Snapshot).order_by(Snapshot.id)).all()
@@ -487,7 +529,7 @@ def test_v11_daily_backfill_and_reopen(settings):
             assert [(r.entity_id, r.balance_unit, r.prev_balance_unit, r.prev_balance_usd, r.token_balances) for r in rows] == [('e', 1, None, None, None), ('f', 3, None, None, None)]
             assert db.scalar(select(Job.interval_seconds).where(Job.kind == 'snapshots')) == 86400
             assert db.scalar(select(Job).where(Job.kind == 'daily')) is None
-            assert db.scalar(text('PRAGMA user_version')) == 12
+            assert db.scalar(text('PRAGMA user_version')) == 13
             assert not db.execute(text("SELECT name FROM sqlite_master WHERE name IN ('daily_collections','daily_entity_balances')")).all()
         store.kw['bind'].dispose()
 

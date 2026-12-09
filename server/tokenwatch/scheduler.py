@@ -8,9 +8,9 @@ from contextvars import ContextVar
 from datetime import timedelta
 from uuid import uuid4
 
-from sqlalchemy import and_, delete, or_, select
+from sqlalchemy import and_, delete, func, or_, select
 
-from .db import Account, Job, Snapshot, SnapshotSchedule, Transfer, now
+from .db import Account, Coin, Exclusion, Job, Snapshot, SnapshotBoost, SnapshotBoostSchedule, SnapshotCapture, SnapshotSchedule, Transfer, now
 from .browser.client import _BrowserFailure
 from .coins import CatalogRefreshFailure
 from .rules import alert
@@ -230,6 +230,7 @@ class Scheduler:
         self.clock = clock
         self.gate = gate
         self.running = {}
+        self.boost_retry_at = 0
         self.closing = False
 
     async def run_job(self, job: Job):
@@ -314,6 +315,37 @@ class Scheduler:
             key = ("kind", job.kind) if job.kind == "snapshots" else job.account_id if job.account_id is not None else job.id
             if key not in self.running:
                 self.running[key] = asyncio.create_task(self.run_job(job))
+        key = ("kind", "snapshot_boost")
+        if key not in self.running and "snapshot_boosts" in self.handlers and self.clock() >= self.boost_retry_at:
+            with self.store() as db:
+                stamp = self.clock()
+                schedule = db.get(SnapshotBoostSchedule, 1)
+                due = func.max(func.coalesce(SnapshotCapture.last_attempt_at, 0), func.coalesce(SnapshotBoost.last_attempt_at, 0)) + SnapshotBoost.interval_seconds
+                job = db.scalar(select(Job).where(Job.kind == "snapshots", Job.enabled))
+                ready = schedule and (schedule.pending_spacing is not None or schedule.next_slot_at <= stamp)
+                target = db.scalar(select(SnapshotBoost.pricing_id).join(Coin, Coin.pricing_id == SnapshotBoost.pricing_id)
+                    .outerjoin(SnapshotCapture, SnapshotCapture.pricing_id == SnapshotBoost.pricing_id)
+                    .where(Coin.status == "supported", ~select(Exclusion.coin_id).where(Exclusion.coin_id == Coin.id).exists(),
+                           SnapshotBoost.until > stamp, due <= stamp).limit(1)) if ready and job else None
+            if target:
+                self.running[key] = asyncio.create_task(self.run_boost(job))
+
+    async def run_boost(self, job):
+        token = _job_context.set((job.id, job.kind))
+        try:
+            await self.handlers["snapshot_boosts"](job)
+        except DistributionWait as exc:
+            self.boost_retry_at = exc.retry_at
+        except AccountUnavailable:
+            self.boost_retry_at = self.clock() + 1
+        except UpstreamError as exc:
+            self.log_failure(job, exc)
+            wait = self.gate.distribution_wait() if self.gate else None
+            self.boost_retry_at = wait.retry_at if wait else self.clock() + 1
+        except Exception as exc:
+            self.log_failure(job, exc)
+        finally:
+            _job_context.reset(token)
 
     def prune(self):
         with self.store.begin() as db:

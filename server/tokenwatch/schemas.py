@@ -194,7 +194,7 @@ class JobOptions(Schema):
 
 
 class JobInput(Schema):
-    kind: Literal["transfers", "coin_catalog", "snapshots"]
+    kind: Literal["transfers", "coin_catalog", "snapshots", "prices"]
     account_id: Ref | None = None
     coin_id: CoinRef | None = None
     options: JobOptions = Field(default_factory=JobOptions)
@@ -209,6 +209,8 @@ class JobInput(Schema):
             raise ValueError("only snapshots jobs require balance_min")
         if self.kind == "snapshots" and self.account_id is not None:
             raise ValueError("snapshot jobs use any eligible account")
+        if self.kind == "prices" and self.account_id is not None:
+            raise ValueError("prices jobs do not use an account")
         return self
 
 
@@ -346,6 +348,11 @@ class SnapshotCoinOut(Schema):
     symbol: str
     last_captured_at: UTCDateTime | None
     snapshot_count: int
+    price: float | None
+    change_24h_percent: float | None
+    price_at: UTCDateTime | None
+    boost_until: UTCDateTime | None
+    boost_interval_seconds: int | None
     holdings_units: float | None
     change_1d_units: float | None
     change_1d_percent: float | None

@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 
 from sqlalchemy import func, select
 
-from .db import (Coin, Exclusion, Job, Snapshot, SnapshotCapture, SnapshotRow, SnapshotSchedule,
+from .db import (Coin, Exclusion, Job, Snapshot, SnapshotBoost, SnapshotBoostSchedule, SnapshotCapture, SnapshotRow, SnapshotSchedule,
                  Subscription, Transfer, TransferCoin, TransferCursor, now)
 from .rules import alert, evaluate
 from .scheduler import DistributionWait
@@ -182,7 +182,7 @@ class Collectors:
             cursor.last_poll, cursor.rate, cursor.interval = stamp, rate, interval
         return stamp + interval
 
-    async def snapshots(self, job):
+    async def snapshots(self, job, extra=False):
         if job.options.get("balance_min") is None:
             raise ValueError("snapshots job requires balance_min")
         balance_min = job.options["balance_min"]
@@ -190,18 +190,38 @@ class Collectors:
         coins = snapshot_coins()
         with self.store.begin() as db:
             schedule = db.get(SnapshotSchedule, 1)
-            if schedule.pending_spacing is not None:
+            extra_schedule = db.get(SnapshotBoostSchedule, 1)
+            if not extra and schedule.pending_spacing is not None:
                 # A previous process stopped after dispatch reservation but before
                 # settling. The send time is unknown; wait a full slot from recovery.
                 schedule.next_slot_at = max(schedule.next_slot_at, stamp + schedule.pending_spacing)
                 schedule.pending_spacing = None
+            if extra and extra_schedule.pending_spacing is not None:
+                extra_schedule.next_slot_at = max(extra_schedule.next_slot_at, stamp + extra_schedule.pending_spacing)
+                extra_schedule.pending_spacing = None
             next_slot = schedule.next_slot_at
-        if next_slot > stamp:
-            raise DistributionWait("waiting_for_snapshot_slot", next_slot)
         with self.store() as db:
-            pricing_id = db.scalar(select(coins.c.id).outerjoin(
-                SnapshotCapture, SnapshotCapture.pricing_id == coins.c.id).order_by(
-                SnapshotCapture.last_attempt_at, coins.c.id).limit(1))
+            count = db.scalar(select(func.count()).select_from(coins))
+            if not count:
+                raise DistributionWait("no_eligible_snapshot_coin", stamp)
+            due = func.max(func.coalesce(SnapshotCapture.last_attempt_at, 0),
+                           func.coalesce(SnapshotBoost.last_attempt_at, 0)) + SnapshotBoost.interval_seconds
+            boosted = db.execute(select(coins.c.id, due.label("due")).join(
+                SnapshotBoost, SnapshotBoost.pricing_id == coins.c.id).outerjoin(
+                SnapshotCapture, SnapshotCapture.pricing_id == coins.c.id).where(
+                SnapshotBoost.until > stamp
+            ).order_by(due, coins.c.id).limit(1)).first()
+            extra_at = max(extra_schedule.next_slot_at, boosted.due) if boosted else float("inf")
+            if extra:
+                if not boosted or extra_at > stamp:
+                    raise DistributionWait("waiting_for_snapshot_boost", extra_at if boosted else stamp)
+                pricing_id = boosted.id
+            elif next_slot <= stamp:
+                pricing_id = db.scalar(select(coins.c.id).outerjoin(
+                    SnapshotCapture, SnapshotCapture.pricing_id == coins.c.id).order_by(
+                    SnapshotCapture.last_attempt_at, coins.c.id).limit(1))
+            else:
+                raise DistributionWait("waiting_for_snapshot_slot", next_slot)
         if pricing_id is None:
             raise DistributionWait("no_eligible_snapshot_coin", stamp)
 
@@ -213,7 +233,8 @@ class Collectors:
             if not current or not current.enabled or current.kind != job.kind or current.interval_seconds != job.interval_seconds:
                 raise DistributionWait("snapshot_job_reconfigured", stamp)
             schedule = db.get(SnapshotSchedule, 1)
-            if schedule.next_slot_at > stamp:
+            extra_schedule = db.get(SnapshotBoostSchedule, 1)
+            if not extra and schedule.next_slot_at > stamp:
                 raise DistributionWait("waiting_for_snapshot_slot", schedule.next_slot_at)
             symbol = db.scalar(select(coins.c.symbol).where(coins.c.id == pricing_id))
             if symbol is None:
@@ -221,12 +242,23 @@ class Collectors:
             # Reserve the slot and rotate the target in the same commit as account spacing,
             # before any upstream work. Failures and process interruption still consume it.
             spacing = current.interval_seconds / db.scalar(select(func.count()).select_from(coins))
-            schedule.next_slot_at = stamp + spacing
-            schedule.pending_spacing = spacing
-            reserved_symbol = symbol
-            if (capture := db.get(SnapshotCapture, pricing_id)) is None:
-                db.add(SnapshotCapture(pricing_id=pricing_id, last_attempt_at=stamp))
+            if extra:
+                boost = db.get(SnapshotBoost, pricing_id)
+                capture = db.get(SnapshotCapture, pricing_id)
+                last = max(boost.last_attempt_at or 0, (capture.last_attempt_at or 0) if capture else 0) if boost else 0
+                if (not boost or boost.until <= stamp or last + boost.interval_seconds > stamp or
+                        extra_schedule.next_slot_at > stamp):
+                    raise DistributionWait("snapshot_boost_reconfigured", stamp)
+                extra_schedule.next_slot_at = stamp + spacing
+                extra_schedule.pending_spacing = spacing
+                boost.last_attempt_at = stamp
             else:
+                schedule.next_slot_at = stamp + spacing
+                schedule.pending_spacing = spacing
+            reserved_symbol = symbol
+            if not extra and (capture := db.get(SnapshotCapture, pricing_id)) is None:
+                db.add(SnapshotCapture(pricing_id=pricing_id, last_attempt_at=stamp))
+            elif not extra:
                 capture.last_attempt_at = stamp
 
         interval = "7d"
@@ -238,7 +270,7 @@ class Collectors:
                 # Browser readiness can delay the physical fetch after dispatch. Do not
                 # let that delay leave the next account with an already overdue slot.
                 with self.store.begin() as db:
-                    schedule = db.get(SnapshotSchedule, 1)
+                    schedule = db.get(SnapshotBoostSchedule if extra else SnapshotSchedule, 1)
                     if schedule.pending_spacing is not None:
                         schedule.next_slot_at = max(schedule.next_slot_at, self.clock() + schedule.pending_spacing)
                         schedule.pending_spacing = None
@@ -250,5 +282,11 @@ class Collectors:
             db.flush()
             db.add_all(SnapshotRow(snapshot_id=snapshot.id, **row) for row in rows)
             capture = db.get(SnapshotCapture, pricing_id)
+            if capture is None:
+                capture = SnapshotCapture(pricing_id=pricing_id, last_attempt_at=None)
+                db.add(capture)
             capture.last_captured_at, capture.last_symbol = captured_at, reserved_symbol
             return db.get(SnapshotSchedule, 1).next_slot_at
+
+    async def snapshot_boosts(self, job):
+        return await self.snapshots(job, extra=True)

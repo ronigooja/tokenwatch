@@ -149,9 +149,44 @@ class SnapshotSchedule(Base):
 class SnapshotCapture(Base):
     __tablename__ = "snapshot_captures"
     pricing_id: Mapped[str] = mapped_column(primary_key=True)
-    last_attempt_at: Mapped[float]
+    last_attempt_at: Mapped[float | None]
     last_captured_at: Mapped[datetime | None]
     last_symbol: Mapped[str | None]
+
+
+class CoinPrice(Base):
+    __tablename__ = "coin_prices"
+    coin_id: Mapped[str] = mapped_column(ForeignKey("coins.id", ondelete="CASCADE"), primary_key=True)
+    price: Mapped[float]
+    change_24h_percent: Mapped[float | None]
+    updated_at: Mapped[float]
+
+
+class SnapshotBoostTier(Base):
+    __tablename__ = "snapshot_boost_tiers"
+    min_change_percent: Mapped[float] = mapped_column(primary_key=True)
+    interval_seconds: Mapped[int]
+
+
+class SnapshotBoostSettings(Base):
+    __tablename__ = "snapshot_boost_settings"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    duration_seconds: Mapped[int]
+
+
+class SnapshotBoost(Base):
+    __tablename__ = "snapshot_boost"
+    pricing_id: Mapped[str] = mapped_column(primary_key=True)
+    interval_seconds: Mapped[int]
+    until: Mapped[float]
+    last_attempt_at: Mapped[float | None]
+
+
+class SnapshotBoostSchedule(Base):
+    __tablename__ = "snapshot_boost_schedule"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    next_slot_at: Mapped[float]
+    pending_spacing: Mapped[float | None]
 
 
 class SnapshotRow(Base):
@@ -286,7 +321,7 @@ def open_store(path: Path):
             Base.metadata.create_all(connection)
         elif version == 1:
             migrate_v1(connection)
-        elif version not in (2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12):
+        elif version not in (2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13):
             raise RuntimeError(f"Unsupported database schema version: {version}")
         if version == 2:
             connection.exec_driver_sql("ALTER TABLE jobs ADD COLUMN last_error VARCHAR")
@@ -373,7 +408,19 @@ def open_store(path: Path):
             execute("DELETE FROM jobs WHERE kind='daily'")
             execute("DROP TABLE IF EXISTS daily_entity_balances")
             execute("DROP TABLE IF EXISTS daily_collections")
-        connection.execute(text("PRAGMA user_version=12"))
+        if version < 13:
+            if version != 0:
+                connection.exec_driver_sql("ALTER TABLE snapshot_captures RENAME TO snapshot_captures_old")
+                SnapshotCapture.__table__.create(connection)
+                connection.exec_driver_sql("INSERT INTO snapshot_captures SELECT * FROM snapshot_captures_old")
+                connection.exec_driver_sql("DROP TABLE snapshot_captures_old")
+            for table in (CoinPrice, SnapshotBoostTier, SnapshotBoostSettings, SnapshotBoost, SnapshotBoostSchedule):
+                table.__table__.create(connection, checkfirst=True)
+            connection.exec_driver_sql("INSERT OR IGNORE INTO snapshot_boost_tiers VALUES (30, 21600), (60, 10800), (90, 3600)")
+            connection.exec_driver_sql("INSERT OR IGNORE INTO snapshot_boost_settings VALUES (1, 259200)")
+            connection.exec_driver_sql("INSERT OR IGNORE INTO snapshot_boost_schedule (id, next_slot_at) VALUES (1, 0)")
+            connection.exec_driver_sql("INSERT OR IGNORE INTO jobs (kind, options, interval_seconds, enabled, next_run) VALUES ('prices', '{}', 600, 0, 0)")
+        connection.execute(text("PRAGMA user_version=13"))
         connection.commit()
         connection.execute(text("PRAGMA foreign_keys=ON"))
     return sessionmaker(engine, expire_on_commit=False)

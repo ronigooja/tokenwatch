@@ -887,8 +887,8 @@ def test_schema_reset_preserves_history_and_jobs(settings):
                     Event(dedupe_key="e", kind="alarm", coin_id="OLD", level="normal", push=True, data={})])
         db.flush()
         db.add_all([TransferCoin(transfer_id="tx", coin_id="OLD"), PushLog(event_id=1),
-                     Job(id=2, kind="transfers", account_id="a", coin_id="OLD", enabled=True, interval_seconds=60),
-                     Job(id=3, kind="daily", account_id="a", enabled=True, interval_seconds=60)])
+                     Job(id=200, kind="transfers", account_id="a", coin_id="OLD", enabled=True, interval_seconds=60),
+                     Job(id=300, kind="daily", account_id="a", enabled=True, interval_seconds=60)])
     with store.begin() as db:
         db.execute(text("ALTER TABLE accounts DROP COLUMN last_used_at"))
         db.execute(text("PRAGMA user_version=1"))
@@ -899,8 +899,8 @@ def test_schema_reset_preserves_history_and_jobs(settings):
         assert db.get(TransferCoin, ("tx", "OLD")) and db.get(Transfer, "tx")
         assert db.get(Event, 1).coin_id == "OLD" and db.get(PushLog, 1).event_id == 1
         assert db.get(Snapshot, 1) is None and db.get(Account, "a")
-        assert not db.get(Job, 2).enabled and db.get(Job, 2).wait_reason == "coin_reassignment_required"
-        assert db.get(Job, 3) is None
+        assert not db.get(Job, 200).enabled and db.get(Job, 200).wait_reason == "coin_reassignment_required"
+        assert db.get(Job, 300) is None
         assert db.execute(text("PRAGMA foreign_key_check")).all() == []
         assert db.scalar(text("PRAGMA foreign_keys")) == 1
     migrated.kw["bind"].dispose()
@@ -1004,7 +1004,7 @@ def test_migrate_v4_preserves_coin(tmp_path):
     store = open_store(path)
     with store() as db:
         assert db.get(Coin, "old").searched_deployments == []
-        assert db.scalar(text("PRAGMA user_version")) == 12
+        assert db.scalar(text("PRAGMA user_version")) == 13
     store.kw["bind"].dispose()
 
 
@@ -1027,7 +1027,7 @@ def test_migrate_v6_preserves_data(tmp_path):
         coin = db.get(Coin, "old")
         assert (coin.symbol, coin.status, coin.pricing_id, coin.price_check_status) == ("OLD", "supported", "old", None)
         assert db.get(CatalogSettings, "matching").failure_limit == 3
-        assert db.scalar(text("PRAGMA user_version")) == 12
+        assert db.scalar(text("PRAGMA user_version")) == 13
     store.kw["bind"].dispose()
 
 
@@ -1054,7 +1054,7 @@ def test_migrate_v7_clears_results_and_drops_evidence(tmp_path):
         assert (old.symbol, old.status, old.pricing_id, old.price_check_status) == ("OLD", "supported", "old", None)
         assert manual.price_check_status == "manual"
         assert manual.price_check_ratio is None and manual.price_checked_at is None
-        assert db.scalar(text("PRAGMA user_version")) == 12
+        assert db.scalar(text("PRAGMA user_version")) == 13
         columns = {row[1] for row in db.execute(text("PRAGMA table_info(coins)"))}
         assert not columns.intersection({"arkham_price", "arkham_price_at", "arkham_chains", "chain_check_status"})
     store.kw["bind"].dispose()
