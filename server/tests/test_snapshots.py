@@ -534,7 +534,7 @@ def test_v11_daily_backfill_and_reopen(settings):
         store.kw['bind'].dispose()
 
 
-def test_snapshot_curve_latest_gaps_bounds_and_auth(settings):
+def test_snapshot_curve_all_snapshots_gaps_bounds_and_auth(settings):
     app = create_app(settings, run_scheduler=False)
     with TestClient(app) as client:
         assert client.get('/snapshot-curve', params={'coin_id': 'x', 'entity_id': 'e'}).status_code == 401
@@ -542,15 +542,16 @@ def test_snapshot_curve_latest_gaps_bounds_and_auth(settings):
         with app.state.store.begin() as db:
             db.add_all([Snapshot(id=1, created_at=datetime(2026, 1, 1, 12), interval='7d', automatic_pricing_id='x', truncated=False),
                         Snapshot(id=2, created_at=datetime(2026, 1, 1, 12), interval='7d', automatic_pricing_id='x', truncated=True),
-                        Snapshot(id=3, created_at=datetime(2026, 1, 3), interval='7d', automatic_pricing_id='x', truncated=False)])
+                        Snapshot(id=3, created_at=datetime(2026, 1, 3), interval='7d', automatic_pricing_id='x', truncated=False),
+                        Snapshot(id=4, created_at=datetime(2026, 1, 1, 18), interval='7d', automatic_pricing_id='x', truncated=False)])
             db.flush()
-            db.add_all([SnapshotRow(snapshot_id=1, entity_id='e', balance_unit=100), SnapshotRow(snapshot_id=2, entity_id='e', balance_unit=2), SnapshotRow(snapshot_id=3, entity_id='other', balance_unit=3)])
+            db.add_all([SnapshotRow(snapshot_id=1, entity_id='e', balance_unit=100), SnapshotRow(snapshot_id=2, entity_id='e', balance_unit=2), SnapshotRow(snapshot_id=3, entity_id='other', balance_unit=3), SnapshotRow(snapshot_id=4, entity_id='e', balance_unit=4)])
         params = [('coin_id', 'x'), ('entity_id', 'e'), ('entity_id', 'missing')]
         result = client.get('/snapshot-curve', params=params).json()
-        assert result['days'] == [{'day': '2026-01-01', 'truncated': True}, {'day': '2026-01-03', 'truncated': False}]
-        assert result['series'] == {'e': [{'day': '2026-01-01', 'entity_id': 'e', 'entity_name': None, 'balance_unit': 2}], 'missing': []}
+        assert result['snapshots'] == [{'at': '2026-01-01T12:00:00Z', 'truncated': False}, {'at': '2026-01-01T12:00:00Z', 'truncated': True}, {'at': '2026-01-01T18:00:00Z', 'truncated': False}, {'at': '2026-01-03T00:00:00Z', 'truncated': False}]
+        assert result['series'] == {'e': [{'at': at, 'entity_id': 'e', 'entity_name': None, 'balance_unit': value} for at, value in [('2026-01-01T12:00:00Z', 100), ('2026-01-01T12:00:00Z', 2), ('2026-01-01T18:00:00Z', 4)]], 'missing': []}
         assert client.get('/snapshot-curve', params=params + [('start', '2026-01-02')]).json()['series']['e'] == []
-        assert client.get('/snapshot-curve', params=params + [('end', '2026-01-01')]).json()['days'] == result['days'][:1]
-        assert client.get('/snapshot-curve', params={'coin_id': 'unknown', 'entity_id': 'e'}).json() == {'coin_id': 'unknown', 'days': [], 'series': {'e': []}}
+        assert client.get('/snapshot-curve', params=params + [('end', '2026-01-01')]).json()['snapshots'] == result['snapshots'][:3]
+        assert client.get('/snapshot-curve', params={'coin_id': 'unknown', 'entity_id': 'e'}).json() == {'coin_id': 'unknown', 'snapshots': [], 'series': {'e': []}}
         detail = client.get('/snapshots/2').json()['rows'][0]
         assert detail['prev_balance_unit'] is None and detail['prev_balance_usd'] is None and detail['token_balances'] is None

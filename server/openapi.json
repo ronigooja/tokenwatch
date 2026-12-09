@@ -2934,12 +2934,12 @@
             "type": "string",
             "title": "Coin Id"
           },
-          "days": {
+          "snapshots": {
             "items": {
-              "$ref": "#/components/schemas/BalanceDay"
+              "$ref": "#/components/schemas/BalanceSnapshot"
             },
             "type": "array",
-            "title": "Days"
+            "title": "Snapshots"
           },
           "series": {
             "additionalProperties": {
@@ -2956,37 +2956,17 @@
         "type": "object",
         "required": [
           "coin_id",
-          "days",
+          "snapshots",
           "series"
         ],
         "title": "BalanceCurve"
       },
-      "BalanceDay": {
-        "properties": {
-          "day": {
-            "type": "string",
-            "format": "date",
-            "title": "Day"
-          },
-          "truncated": {
-            "type": "boolean",
-            "title": "Truncated"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "day",
-          "truncated"
-        ],
-        "title": "BalanceDay"
-      },
       "BalancePoint": {
         "properties": {
-          "day": {
+          "at": {
             "type": "string",
-            "format": "date",
-            "title": "Day"
+            "format": "date-time",
+            "title": "At"
           },
           "entity_id": {
             "type": "string",
@@ -3018,12 +2998,32 @@
         "additionalProperties": false,
         "type": "object",
         "required": [
-          "day",
+          "at",
           "entity_id",
           "entity_name",
           "balance_unit"
         ],
         "title": "BalancePoint"
+      },
+      "BalanceSnapshot": {
+        "properties": {
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "At"
+          },
+          "truncated": {
+            "type": "boolean",
+            "title": "Truncated"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "at",
+          "truncated"
+        ],
+        "title": "BalanceSnapshot"
       },
       "CatalogExclusionOut": {
         "properties": {

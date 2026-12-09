@@ -326,20 +326,20 @@ class ReadInput(Schema):
 
 
 class BalancePoint(Schema):
-    day: date
+    at: UTCDateTime
     entity_id: str
     entity_name: str | None
     balance_unit: float | None
 
 
-class BalanceDay(Schema):
-    day: date
+class BalanceSnapshot(Schema):
+    at: UTCDateTime
     truncated: bool
 
 
 class BalanceCurve(Schema):
     coin_id: str
-    days: list[BalanceDay]
+    snapshots: list[BalanceSnapshot]
     series: dict[str, list[BalancePoint]]
 
 

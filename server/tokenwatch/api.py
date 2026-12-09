@@ -711,19 +711,17 @@ def create_app(settings=None, upstream=None, *, catalog_transport=None, run_sche
     def snapshot_curve(coin_id: str, entity_id: Annotated[list[str], Query(min_length=1, max_length=100)], db: DB,
                        start: date | None = None, end: date | None = None):
         day = func.date(Snapshot.created_at)
-        ranked = add_bounds(select(Snapshot.id.label("id"), day.label("day"), Snapshot.truncated.label("truncated"),
-            func.row_number().over(partition_by=day, order_by=(Snapshot.created_at.desc(), Snapshot.id.desc())).label("rank")
-        ).where(Snapshot.automatic_pricing_id == coin_id), day,
+        chosen = add_bounds(select(Snapshot.id.label("id"), Snapshot.created_at.label("at"),
+            Snapshot.truncated.label("truncated")).where(Snapshot.automatic_pricing_id == coin_id), day,
             start.isoformat() if start else None, end.isoformat() if end else None).subquery()
-        chosen = select(ranked.c.id, ranked.c.day, ranked.c.truncated).where(ranked.c.rank == 1).subquery()
-        days = db.execute(select(chosen.c.day, chosen.c.truncated).order_by(chosen.c.day)).mappings().all()
+        snapshots = db.execute(select(chosen.c.at, chosen.c.truncated).order_by(chosen.c.at, chosen.c.id)).mappings().all()
         series = {entity: [] for entity in entity_id}
-        rows = db.execute(select(chosen.c.day, SnapshotRow.entity_id, SnapshotRow.entity_name, SnapshotRow.balance_unit)
+        rows = db.execute(select(chosen.c.at, SnapshotRow.entity_id, SnapshotRow.entity_name, SnapshotRow.balance_unit)
             .join(SnapshotRow, SnapshotRow.snapshot_id == chosen.c.id)
-            .where(SnapshotRow.entity_id.in_(entity_id)).order_by(chosen.c.day)).mappings()
+            .where(SnapshotRow.entity_id.in_(entity_id)).order_by(chosen.c.at, chosen.c.id)).mappings()
         for row in rows:
             series[row.entity_id].append(row)
-        return {"coin_id": coin_id, "days": days, "series": series}
+        return {"coin_id": coin_id, "snapshots": snapshots, "series": series}
 
     @app.get("/snapshot-coins", response_model=list[s.SnapshotCoinOut], dependencies=auth)
     def list_snapshot_coins(db: DB):
