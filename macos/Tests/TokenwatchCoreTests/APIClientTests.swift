@@ -38,8 +38,8 @@ private final class StubProtocol: URLProtocol {
                 query.contains(.init(name: "start", value: "2026-01-02")) && query.contains(.init(name: "end", value: "2026-01-04"))
             status = valid ? 200 : 422
             body = valid ? """
-                {"coin_id":"ABC","days":[{"day":"2026-01-02","truncated":true},{"day":"2026-01-03","truncated":false},{"day":"2026-01-04","truncated":false}],"series":{
-                "owner_a":[{"entity_id":"owner_a","entity_name":null,"day":"2026-01-02","balance_unit":5},{"entity_id":"owner_a","entity_name":null,"day":"2026-01-04","balance_unit":7}],"owner+b":[]}}
+                {"coin_id":"ABC","snapshots":[{"at":"2026-01-02T00:00:00Z","truncated":true},{"at":"2026-01-02T12:30:00.500Z","truncated":false},{"at":"2026-01-04T08:00:00Z","truncated":false}],"series":{
+                "owner_a":[{"at":"2026-01-02T00:00:00Z","entity_id":"owner_a","entity_name":null,"balance_unit":5},{"at":"2026-01-04T08:00:00Z","entity_id":"owner_a","entity_name":null,"balance_unit":7}],"owner+b":[]}}
                 """ : #"{"detail":"Invalid curve request"}"#
         case ("POST", "/fixture/events/delete"):
             let payload = bodyObject()
@@ -341,10 +341,17 @@ final class APIClientTests: XCTestCase {
         let api = try client()
         let curve = try await api.snapshotCurve(coinID: "ABC", entityIDs: ["owner_a", "owner+b"], start: "2026-01-02", end: "2026-01-04")
         XCTAssertNil(curve.series["owner_a"]?.first?.entityName)
-        XCTAssertEqual(curve.series["owner_a"]?.map(\.day), ["2026-01-02", "2026-01-04"])
-        XCTAssertEqual(curve.series["owner_a"]?.first?.entityId, "owner_a")
+        let first = try XCTUnwrap(WireDate.parse("2026-01-02T00:00:00Z"))
+        let last = try XCTUnwrap(WireDate.parse("2026-01-04T08:00:00Z"))
+        let fractional = try XCTUnwrap(WireDate.parse("2026-01-02T12:30:00.5Z"))
+        let ownerA = try XCTUnwrap(curve.series["owner_a"])
+        XCTAssertEqual(ownerA.map(\.at), [first, last])
+        XCTAssertEqual(ownerA.first?.entityId, "owner_a")
         XCTAssertEqual(curve.series["owner+b"]?.count, 0)
-        XCTAssertEqual(curve.days.first?.truncated, true)
+        XCTAssertEqual(curve.snapshots.count, 3)
+        XCTAssertEqual(curve.snapshots[0].at, first)
+        XCTAssertEqual(curve.snapshots[1].at, fractional)
+        XCTAssertEqual(curve.snapshots.map(\.truncated), [true, false, false])
     }
 
     func testRuleJSONAndNoContentDelete() async throws {

@@ -210,20 +210,20 @@ public struct Transfer: Codable, Sendable, Identifiable {
 }
 
 public struct SnapshotCurvePoint: Codable, Sendable {
-    public let day: String
+    public let at: Date
     public let entityId: String
     public let entityName: String?
     public let balanceUnit: Double
 }
 
-public struct SnapshotCurveDay: Codable, Sendable {
-    public let day: String
+public struct SnapshotCurveSnapshot: Codable, Sendable {
+    public let at: Date
     public let truncated: Bool
 }
 
 public struct SnapshotCurve: Codable, Sendable {
     public let coinId: String
-    public let days: [SnapshotCurveDay]
+    public let snapshots: [SnapshotCurveSnapshot]
     public let series: [String: [SnapshotCurvePoint]]
 }
 

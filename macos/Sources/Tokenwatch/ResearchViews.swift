@@ -41,12 +41,12 @@ private struct HoverCard: View {
         let value: String
     }
 
-    let day: String
+    let timestamp: String
     let lines: [Line]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text(day).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+            Text(timestamp).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
             ForEach(lines) { line in
                 HStack(spacing: 6) {
                     Circle().fill(line.color).frame(width: 7, height: 7)
@@ -86,6 +86,14 @@ private struct CurveLegendItem: View {
     }
 }
 
+private let snapshotUTC = TimeZone(secondsFromGMT: 0) ?? .current
+
+private func snapshotStamp(_ date: Date) -> String {
+    var style = Date.FormatStyle.dateTime
+    style.timeZone = snapshotUTC
+    return date.formatted(style)
+}
+
 @MainActor
 struct SnapshotCurvesView: View {
     private struct ChartPoint: Identifiable {
@@ -93,7 +101,7 @@ struct SnapshotCurvesView: View {
         let point: SnapshotCurvePoint
         let label: String
         let segment: String
-        var id: String { "\(point.entityId):\(point.day)" }
+        var id: String { "\(point.entityId):\(date.timeIntervalSince1970)" }
     }
 
     let client: APIClient
@@ -106,32 +114,45 @@ struct SnapshotCurvesView: View {
     @State private var loaded = false
     let initialAction: ActionState
     @Binding var curveAction: ActionState
-    private let utc = TimeZone(secondsFromGMT: 0) ?? .current
     private let colors: [Color] = [.blue, .orange, .green, .purple, .pink, .teal, .red, .indigo, .brown, .cyan]
 
-    @State private var hoverDay: String?
+    @State private var hoverAt: Date?
     @State private var hoverX: CGFloat = 0
 
     private func axisNumber(_ value: Double) -> String { CompactNumber.format(value) }
 
-    private func nearestDay(_ date: Date?, among points: [ChartPoint]) -> String? {
-        guard let date else { return nil }
-        return points.min { abs($0.date.timeIntervalSince(date)) < abs($1.date.timeIntervalSince(date)) }?.point.day
+    private var snapshotTimes: [Date] { curve?.snapshots.map(\.at).sorted() ?? [] }
+
+    private var showsHours: Bool {
+        guard let first = snapshotTimes.first, let last = snapshotTimes.last else { return false }
+        return last.timeIntervalSince(first) < 3 * 86400
     }
 
-    private func hoverLines(day: String, shown: [ChartPoint], ids: [String], range: [Color]) -> [HoverCard.Line] {
-        let today = Dictionary(shown.filter { $0.point.day == day }.map { ($0.point.entityId, $0) },
-                               uniquingKeysWith: { first, _ in first })
+    private var axisStyle: Date.FormatStyle {
+        var style = Date.FormatStyle.dateTime.locale(Locale(identifier: "en_US")).month(.abbreviated).day()
+        if showsHours { style = style.hour() }
+        style.timeZone = snapshotUTC
+        return style
+    }
+
+    private func nearestSnapshot(_ date: Date?, among times: [Date]) -> Date? {
+        guard let date else { return nil }
+        return times.min { abs($0.timeIntervalSince(date)) < abs($1.timeIntervalSince(date)) }
+    }
+
+    private func hoverLines(at date: Date, shown: [ChartPoint], ids: [String], range: [Color]) -> [HoverCard.Line] {
+        let values = Dictionary(shown.filter { $0.date == date }.map { ($0.point.entityId, $0) },
+                                uniquingKeysWith: { first, _ in first })
         return ids.enumerated().compactMap { index, id in
-            today[id].map { HoverCard.Line(id: id, name: $0.label, color: range[index],
-                                           value: CompactNumber.format($0.point.balanceUnit)) }
+            values[id].map { HoverCard.Line(id: id, name: $0.label, color: range[index],
+                                            value: CompactNumber.format($0.point.balanceUnit)) }
         }
     }
 
     private func legendOrder(_ points: [SnapshotCurvePoint]) -> [String] {
-        var latest: [String: (day: String, units: Double)] = [:]
-        for point in points where point.day >= (latest[point.entityId]?.day ?? "") {
-            latest[point.entityId] = (point.day, point.balanceUnit)
+        var latest: [String: (at: Date, units: Double)] = [:]
+        for point in points where point.at >= (latest[point.entityId]?.at ?? .distantPast) {
+            latest[point.entityId] = (point.at, point.balanceUnit)
         }
         return latest.keys.sorted { left, right in
             let (a, b) = (latest[left]?.units ?? 0, latest[right]?.units ?? 0)
@@ -142,18 +163,15 @@ struct SnapshotCurvesView: View {
     private var points: [ChartPoint] {
         guard let curve else { return [] }
         let names = Dictionary(rows.map { ($0.entityId, $0.entityName ?? $0.entityId) }, uniquingKeysWith: { first, _ in first })
-        let days = curve.days.map(\.day).sorted()
-        let positions = Dictionary(days.enumerated().map { ($0.element, $0.offset) }, uniquingKeysWith: { first, _ in first })
+        let positions = Dictionary(snapshotTimes.enumerated().map { ($0.element, $0.offset) }, uniquingKeysWith: { first, _ in first })
         return curve.series.keys.sorted().flatMap { id -> [ChartPoint] in
             var previous: Int?
-            var previousDate: Date?
             var segment = 0
-            return (curve.series[id] ?? []).sorted { $0.day < $1.day }.compactMap { point in
-                guard let date = WireDate.parse(point.day + "T00:00:00Z"), let index = positions[point.day] else { return nil }
-                if let previous, let previousDate, index != previous + 1 || date.timeIntervalSince(previousDate) > 86400 { segment += 1 }
+            return (curve.series[id] ?? []).sorted { $0.at < $1.at }.compactMap { point in
+                guard let index = positions[point.at] else { return nil }
+                if let previous, index != previous + 1 { segment += 1 }
                 previous = index
-                previousDate = date
-                return ChartPoint(date: date, point: point, label: names[id] ?? point.entityName ?? id,
+                return ChartPoint(date: point.at, point: point, label: names[id] ?? point.entityName ?? id,
                                   segment: "\(id):\(segment)")
             }
         }
@@ -187,16 +205,16 @@ struct SnapshotCurvesView: View {
                         let shown = allPoints.filter { !hidden.contains($0.point.entityId) }
                         Chart {
                             ForEach(shown) { entry in
-                                LineMark(x: .value("Day", entry.date), y: .value("Units", entry.point.balanceUnit),
+                                LineMark(x: .value("Time", entry.date), y: .value("Units", entry.point.balanceUnit),
                                          series: .value("Segment", entry.segment))
                                     .foregroundStyle(by: .value("Entity", entry.point.entityId))
                                     .lineStyle(StrokeStyle(lineWidth: 1.25))
-                                PointMark(x: .value("Day", entry.date), y: .value("Units", entry.point.balanceUnit))
+                                PointMark(x: .value("Time", entry.date), y: .value("Units", entry.point.balanceUnit))
                                     .foregroundStyle(by: .value("Entity", entry.point.entityId))
-                                    .symbolSize(hoverDay == entry.point.day ? 40 : 14)
+                                    .symbolSize(hoverAt == entry.date ? 40 : 14)
                             }
-                            if let hoverDay, let date = WireDate.parse(hoverDay + "T00:00:00Z") {
-                                RuleMark(x: .value("Day", date))
+                            if let hoverAt {
+                                RuleMark(x: .value("Time", hoverAt))
                                     .foregroundStyle(.secondary.opacity(0.5))
                                     .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
                             }
@@ -209,16 +227,16 @@ struct SnapshotCurvesView: View {
                                         switch phase {
                                         case .active(let location):
                                             let origin = geometry[proxy.plotFrame!].origin
-                                            hoverDay = nearestDay(proxy.value(atX: location.x - origin.x, as: Date.self),
-                                                                  among: shown)
+                                            hoverAt = nearestSnapshot(proxy.value(atX: location.x - origin.x, as: Date.self),
+                                                                      among: snapshotTimes)
                                             hoverX = location.x
                                         case .ended:
-                                            hoverDay = nil
+                                            hoverAt = nil
                                         }
                                     }
-                                if let hoverDay {
-                                    HoverCard(day: hoverDay,
-                                              lines: hoverLines(day: hoverDay, shown: shown, ids: ids, range: range))
+                                if let hoverAt {
+                                    HoverCard(timestamp: snapshotStamp(hoverAt),
+                                              lines: hoverLines(at: hoverAt, shown: shown, ids: ids, range: range))
                                         .fixedSize()
                                         .offset(x: min(max(hoverX + 12, 0), max(geometry.size.width - 240, 0)), y: 4)
                                         .allowsHitTesting(false)
@@ -240,17 +258,17 @@ struct SnapshotCurvesView: View {
                                 AxisGridLine()
                                 AxisValueLabel {
                                     if let date = value.as(Date.self) {
-                                        Text(date.formatted(.dateTime.locale(Locale(identifier: "en_US")).month(.abbreviated).day()))
+                                        Text(date.formatted(axisStyle))
                                     }
                                 }
                             }
                         }
-                        .environment(\.timeZone, utc)
+                        .environment(\.timeZone, snapshotUTC)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                         if let curve {
-                            let days = curve.days.filter(\.truncated).map(\.day)
-                            if !days.isEmpty {
-                                Text("Possibly truncated: \(days.joined(separator: ", "))")
+                            let truncated = curve.snapshots.filter(\.truncated).map { snapshotStamp($0.at) }
+                            if !truncated.isEmpty {
+                                Text("Possibly truncated: \(truncated.joined(separator: ", "))")
                                     .font(.caption).foregroundStyle(.orange)
                             }
                         }
