@@ -251,13 +251,17 @@ public struct APIClient: Sendable {
     }
 
     /// Curves for the given entities, or for every entity in the coin's retained snapshots when `entityIDs` is nil or empty.
-    public func snapshotCurve(coinID: String, entityIDs: [String]? = nil, start: String? = nil, end: String? = nil) async throws -> SnapshotCurve {
+    /// `granularity` is omitted for `.snapshot` (server default). `utcOffsetSeconds` is the display offset used for buckets.
+    public func snapshotCurve(coinID: String, entityIDs: [String]? = nil, start: String? = nil, end: String? = nil,
+                              granularity: CurveGranularity = .snapshot, utcOffsetSeconds: Int? = nil) async throws -> SnapshotCurve {
         let ids = entityIDs ?? []
         guard ids.count <= 100 else { throw APIError.invalidPath }
         var query = [URLQueryItem(name: "coin_id", value: coinID)]
         query += ids.map { URLQueryItem(name: "entity_id", value: $0) }
         if let start { query.append(URLQueryItem(name: "start", value: start)) }
         if let end { query.append(URLQueryItem(name: "end", value: end)) }
+        if let value = granularity.queryValue { query.append(URLQueryItem(name: "granularity", value: value)) }
+        if let utcOffsetSeconds { query.append(URLQueryItem(name: "utc_offset_seconds", value: String(utcOffsetSeconds))) }
         return try await decode(request(["snapshot-curve"], query: query))
     }
 

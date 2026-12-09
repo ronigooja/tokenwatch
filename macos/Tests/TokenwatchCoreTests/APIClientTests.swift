@@ -39,6 +39,15 @@ private final class StubProtocol: URLProtocol {
                 "owner_a":[{"at":"2026-01-02T00:00:00Z","entity_id":"owner_a","entity_name":"Owner A","balance_unit":5}],
                 "kucoin":[{"at":"2026-01-04T08:00:00Z","entity_id":"kucoin","entity_name":"KuCoin","balance_unit":9}]}}
                 """ : #"{"detail":"Invalid curve request"}"#
+        case ("GET", "/fixture/snapshot-curve") where query.contains { $0.name == "granularity" }:
+            let valid = authorized && query.count == 3 && query.contains(.init(name: "coin_id", value: "ABC")) &&
+                query.contains(.init(name: "granularity", value: "week")) &&
+                query.contains(.init(name: "utc_offset_seconds", value: "-18000"))
+            status = valid ? 200 : 422
+            body = valid ? """
+                {"coin_id":"ABC","snapshots":[{"at":"2026-01-04T08:00:00Z","truncated":false}],"series":{
+                "owner_a":[{"at":"2026-01-04T08:00:00Z","entity_id":"owner_a","entity_name":"Owner A","balance_unit":7}]}}
+                """ : #"{"detail":"Invalid curve request"}"#
         case ("GET", "/fixture/snapshot-curve"):
             let ids = query.filter { $0.name == "entity_id" }.compactMap(\.value)
             let valid = authorized && ids == ["owner_a", "owner+b"] && url.absoluteString.contains("owner%2Bb") &&
@@ -371,6 +380,12 @@ final class APIClientTests: XCTestCase {
         XCTAssertEqual(curve.snapshots.count, 2)
         let empty = try await api.snapshotCurve(coinID: "ABC", entityIDs: [])
         XCTAssertEqual(Set(empty.series.keys), ["owner_a", "kucoin"])
+    }
+
+    func testSnapshotCurveSendsGranularityAndOffsetWhenNotSnapshot() async throws {
+        let api = try client()
+        let curve = try await api.snapshotCurve(coinID: "ABC", granularity: .week, utcOffsetSeconds: -18_000)
+        XCTAssertEqual(curve.series["owner_a"]?.first?.balanceUnit, 7)
     }
 
     func testRuleJSONAndNoContentDelete() async throws {

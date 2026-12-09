@@ -14,6 +14,7 @@ struct SnapshotsView: View {
     @State private var curveAction = ActionState()
     @State private var refreshCount = 0
     @State private var selectedCoin: SnapshotCoin?
+    @State private var granularity = CurveGranularity.snapshot
 
     private var coinSort: SnapshotSortState<SnapshotCoinSort> {
         guard let order = sortOrder.first else { return .init(field: .symbol) }
@@ -35,7 +36,7 @@ struct SnapshotsView: View {
                 RefreshButton(action: selectedCoin == nil ? indexAction : (initialAction.busy ? initialAction : curveAction)) { refreshCount += 1 }
             })
             if let coin = selectedCoin {
-                SnapshotCurvesView(client: client, coin: coin, initialAction: initialAction, curveAction: $curveAction)
+                SnapshotCurvesView(client: client, coin: coin, granularity: $granularity, initialAction: initialAction, curveAction: $curveAction)
                     .id("\(coin.id)-\(refreshCount)")
             } else {
                 indexContent

@@ -86,6 +86,17 @@ private struct CurveLegendItem: View {
     }
 }
 
+private extension CurveGranularity {
+    var title: String {
+        switch self {
+        case .snapshot: "Snapshot"
+        case .day: "Day"
+        case .week: "Week"
+        case .month: "Month"
+        }
+    }
+}
+
 private func snapshotStamp(_ date: Date, offsetSeconds: Int) -> String {
     date.formatted(DisplayTimeZone.dateTimeStyle(offsetSeconds: offsetSeconds))
 }
@@ -93,17 +104,29 @@ private func snapshotStamp(_ date: Date, offsetSeconds: Int) -> String {
 @MainActor
 struct SnapshotCurvesView: View {
     private struct ChartPoint: Identifiable {
+        let entityId: String
         let date: Date
-        let point: SnapshotCurvePoint
+        let value: Double
         let label: String
         let segment: String
-        var id: String { "\(point.entityId):\(date.timeIntervalSince1970)" }
+        var id: String { "\(entityId):\(date.timeIntervalSince1970)" }
+    }
+
+    /// Identifies one curve request. Changing any field refetches.
+    private struct CurveRequest: Equatable {
+        let granularity: CurveGranularity
+        let utcOffsetSeconds: Int
+        let loaded: Bool
     }
 
     let client: APIClient
     let coin: SnapshotCoin
+    @Binding var granularity: CurveGranularity
     @State private var hidden: Set<String> = []
     @State private var curve: SnapshotCurve?
+    @State private var plot: [ChartPoint] = []
+    @State private var hoverTimes: [Date] = []
+    @State private var scrollX = Date()
     @State private var hasSnapshot = false
     @State private var loaded = false
     let initialAction: ActionState
@@ -125,22 +148,30 @@ struct SnapshotCurvesView: View {
 
     private var axisStyle: Date.FormatStyle {
         var style = DisplayTimeZone.dateTimeStyle(offsetSeconds: displayOffset)
-            .locale(Locale(identifier: "en_US")).month(.abbreviated).day()
-        if showsHours { style = style.hour() }
+            .locale(Locale(identifier: "en_US"))
+        switch granularity {
+        case .snapshot:
+            style = style.month(.abbreviated).day()
+            if showsHours { style = style.hour() }
+        case .day, .week:
+            style = style.month(.abbreviated).day()
+        case .month:
+            style = style.month(.abbreviated).year()
+        }
         return style
     }
 
-    private func nearestSnapshot(_ date: Date?, among times: [Date]) -> Date? {
+    private func nearestTime(_ date: Date?, among times: [Date]) -> Date? {
         guard let date else { return nil }
         return times.min { abs($0.timeIntervalSince(date)) < abs($1.timeIntervalSince(date)) }
     }
 
     private func hoverLines(at date: Date, shown: [ChartPoint], ids: [String], range: [Color]) -> [HoverCard.Line] {
-        let values = Dictionary(shown.filter { $0.date == date }.map { ($0.point.entityId, $0) },
+        let values = Dictionary(shown.filter { $0.date == date }.map { ($0.entityId, $0) },
                                 uniquingKeysWith: { first, _ in first })
         return ids.enumerated().compactMap { index, id in
             values[id].map { HoverCard.Line(id: id, name: $0.label, color: range[index],
-                                            value: CompactNumber.format($0.point.balanceUnit)) }
+                                            value: CompactNumber.format($0.value)) }
         }
     }
 
@@ -156,24 +187,37 @@ struct SnapshotCurvesView: View {
         }
     }
 
-    private var entityNames: [String: String] {
-        guard let curve else { return [:] }
-        return curve.series.compactMapValues { $0.compactMap(\.entityName).first }
+    private func buildPlot(_ result: SnapshotCurve, granularity: CurveGranularity, utcOffsetSeconds: Int) -> [ChartPoint] {
+        let times = result.snapshots.map(\.at).sorted()
+        return result.series.keys.sorted().flatMap { id -> [ChartPoint] in
+            let label = result.series[id]?.compactMap(\.entityName).first ?? id
+            let sorted = (result.series[id] ?? []).sorted { $0.at < $1.at }
+            let segments = CurveSegments.segments(for: sorted.map(\.at), granularity: granularity, snapshotTimes: times,
+                                                  utcOffsetSeconds: utcOffsetSeconds)
+            return zip(sorted, segments).compactMap { point, segment in
+                guard let segment else { return nil }
+                return ChartPoint(entityId: id, date: point.at, value: point.balanceUnit, label: label,
+                                  segment: "\(id):\(segment)")
+            }
+        }
     }
 
-    private var points: [ChartPoint] {
-        guard let curve else { return [] }
-        let names = entityNames
-        let positions = Dictionary(snapshotTimes.enumerated().map { ($0.element, $0.offset) }, uniquingKeysWith: { first, _ in first })
-        return curve.series.keys.sorted().flatMap { id -> [ChartPoint] in
-            var previous: Int?
-            var segment = 0
-            return (curve.series[id] ?? []).sorted { $0.at < $1.at }.compactMap { point in
-                guard let index = positions[point.at] else { return nil }
-                if let previous, index != previous + 1 { segment += 1 }
-                previous = index
-                return ChartPoint(date: point.at, point: point, label: names[id] ?? point.entityName ?? id,
-                                  segment: "\(id):\(segment)")
+    private func loadCurve(_ request: CurveRequest) async {
+        let action = ActionState()
+        curveAction = action
+        await action.load {
+            let start = request.granularity == .snapshot ? CurveQuery.snapshotStart(now: Date()) : nil
+            let result = try await client.snapshotCurve(coinID: coin.id, start: start, granularity: request.granularity,
+                                                        utcOffsetSeconds: request.utcOffsetSeconds)
+            try Task.checkCancellation()
+            hidden = Set(legendOrder(result.series).dropFirst(10))
+            curve = result
+            plot = buildPlot(result, granularity: request.granularity, utcOffsetSeconds: request.utcOffsetSeconds)
+            hoverTimes = Set(plot.map(\.date)).sorted()
+            hoverAt = nil
+            if let newest = hoverTimes.last {
+                let oldest = hoverTimes.first ?? newest
+                scrollX = max(oldest, newest.addingTimeInterval(-request.granularity.visibleSeconds))
             }
         }
     }
@@ -186,90 +230,99 @@ struct SnapshotCurvesView: View {
             } else if loaded {
                 VStack(alignment: .leading, spacing: Metrics.gap) {
                     SnapshotStatusLine(action: curveAction, showsProgress: false)
-                    if curve != nil, points.isEmpty && !curveAction.busy {
-                        Text("No data in range.").foregroundStyle(.secondary)
-                    } else if let curve {
-                        let allPoints = points
-                        let ids = legendOrder(curve.series)
-                        let names = entityNames
-                        let range = ids.indices.map { colors[$0 % colors.count] }
-                        LegendFlow {
-                            ForEach(Array(ids.enumerated()), id: \.element) { index, id in
-                                CurveLegendItem(name: names[id] ?? id, color: range[index], visible: !hidden.contains(id)) {
-                                    if hidden.contains(id) { hidden.remove(id) } else { hidden.insert(id) }
+                    if let curve {
+                        ToolbarRow(leading: {
+                            Picker("Granularity", selection: $granularity) {
+                                ForEach(CurveGranularity.allCases) { item in Text(item.title).tag(item) }
+                            }.pickerStyle(.segmented).labelsHidden().fixedSize()
+                        }, trailing: { EmptyView() })
+                        if plot.isEmpty && !curveAction.busy {
+                            Text("No data in range.").foregroundStyle(.secondary)
+                        } else {
+                            let ids = legendOrder(curve.series)
+                            let names = curve.series.compactMapValues { $0.compactMap(\.entityName).first }
+                            let range = ids.indices.map { colors[$0 % colors.count] }
+                            LegendFlow {
+                                ForEach(Array(ids.enumerated()), id: \.element) { index, id in
+                                    CurveLegendItem(name: names[id] ?? id, color: range[index], visible: !hidden.contains(id)) {
+                                        if hidden.contains(id) { hidden.remove(id) } else { hidden.insert(id) }
+                                    }
+                                }
+                            }.frame(maxWidth: .infinity, alignment: .leading).fixedSize(horizontal: false, vertical: true)
+                            if ids.allSatisfy({ hidden.contains($0) }) {
+                                Text("No entities shown.").foregroundStyle(.secondary)
+                            }
+                            let shown = plot.filter { !hidden.contains($0.entityId) }
+                            Chart {
+                                ForEach(shown) { entry in
+                                    LineMark(x: .value("Time", entry.date), y: .value("Units", entry.value),
+                                             series: .value("Segment", entry.segment))
+                                        .foregroundStyle(by: .value("Entity", entry.entityId))
+                                        .lineStyle(StrokeStyle(lineWidth: 1.25))
+                                    PointMark(x: .value("Time", entry.date), y: .value("Units", entry.value))
+                                        .foregroundStyle(by: .value("Entity", entry.entityId))
+                                        .symbolSize(hoverAt == entry.date ? 40 : 14)
+                                }
+                                if let hoverAt {
+                                    RuleMark(x: .value("Time", hoverAt))
+                                        .foregroundStyle(.secondary.opacity(0.5))
+                                        .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
                                 }
                             }
-                        }.frame(maxWidth: .infinity, alignment: .leading).fixedSize(horizontal: false, vertical: true)
-                        if ids.allSatisfy({ hidden.contains($0) }) {
-                            Text("No entities shown.").foregroundStyle(.secondary)
-                        }
-                        let shown = allPoints.filter { !hidden.contains($0.point.entityId) }
-                        Chart {
-                            ForEach(shown) { entry in
-                                LineMark(x: .value("Time", entry.date), y: .value("Units", entry.point.balanceUnit),
-                                         series: .value("Segment", entry.segment))
-                                    .foregroundStyle(by: .value("Entity", entry.point.entityId))
-                                    .lineStyle(StrokeStyle(lineWidth: 1.25))
-                                PointMark(x: .value("Time", entry.date), y: .value("Units", entry.point.balanceUnit))
-                                    .foregroundStyle(by: .value("Entity", entry.point.entityId))
-                                    .symbolSize(hoverAt == entry.date ? 40 : 14)
+                            .chartForegroundStyleScale(domain: ids, range: range)
+                            .chartOverlay { proxy in
+                                GeometryReader { geometry in
+                                    Rectangle().fill(.clear).contentShape(Rectangle())
+                                        .onContinuousHover { phase in
+                                            switch phase {
+                                            case .active(let location):
+                                                let origin = geometry[proxy.plotFrame!].origin
+                                                hoverAt = nearestTime(proxy.value(atX: location.x - origin.x, as: Date.self),
+                                                                      among: hoverTimes)
+                                                hoverX = location.x
+                                            case .ended:
+                                                hoverAt = nil
+                                            }
+                                        }
+                                    if let hoverAt {
+                                        HoverCard(timestamp: snapshotStamp(hoverAt, offsetSeconds: displayOffset),
+                                                  lines: hoverLines(at: hoverAt, shown: shown, ids: ids, range: range))
+                                            .fixedSize()
+                                            .offset(x: min(max(hoverX + 12, 0), max(geometry.size.width - 240, 0)), y: 4)
+                                            .allowsHitTesting(false)
+                                    }
+                                }
                             }
-                            if let hoverAt {
-                                RuleMark(x: .value("Time", hoverAt))
-                                    .foregroundStyle(.secondary.opacity(0.5))
-                                    .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
+                            .chartLegend(.hidden)
+                            .chartYAxisLabel("Units")
+                            .chartYAxis {
+                                AxisMarks { value in
+                                    AxisGridLine()
+                                    AxisValueLabel {
+                                        if let amount = value.as(Double.self) { Text(axisNumber(amount)) }
+                                    }
+                                }
                             }
-                        }
-                        .chartForegroundStyleScale(domain: ids, range: range)
-                        .chartOverlay { proxy in
-                            GeometryReader { geometry in
-                                Rectangle().fill(.clear).contentShape(Rectangle())
-                                    .onContinuousHover { phase in
-                                        switch phase {
-                                        case .active(let location):
-                                            let origin = geometry[proxy.plotFrame!].origin
-                                            hoverAt = nearestSnapshot(proxy.value(atX: location.x - origin.x, as: Date.self),
-                                                                      among: snapshotTimes)
-                                            hoverX = location.x
-                                        case .ended:
-                                            hoverAt = nil
+                            .chartXAxis {
+                                AxisMarks(values: .automatic) { value in
+                                    AxisGridLine()
+                                    AxisValueLabel {
+                                        if let date = value.as(Date.self) {
+                                            Text(date.formatted(axisStyle))
                                         }
                                     }
-                                if let hoverAt {
-                                    HoverCard(timestamp: snapshotStamp(hoverAt, offsetSeconds: displayOffset),
-                                              lines: hoverLines(at: hoverAt, shown: shown, ids: ids, range: range))
-                                        .fixedSize()
-                                        .offset(x: min(max(hoverX + 12, 0), max(geometry.size.width - 240, 0)), y: 4)
-                                        .allowsHitTesting(false)
                                 }
                             }
-                        }
-                        .chartLegend(.hidden)
-                        .chartYAxisLabel("Units")
-                        .chartYAxis {
-                            AxisMarks { value in
-                                AxisGridLine()
-                                AxisValueLabel {
-                                    if let amount = value.as(Double.self) { Text(axisNumber(amount)) }
-                                }
+                            .chartScrollableAxes(.horizontal)
+                            .chartXVisibleDomain(length: granularity.visibleSeconds)
+                            .chartScrollPosition(x: $scrollX)
+                            .environment(\.timeZone, DisplayTimeZone.timeZone(offsetSeconds: displayOffset))
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                            let truncated = curve.snapshots.filter(\.truncated).map { snapshotStamp($0.at, offsetSeconds: displayOffset) }
+                            if !truncated.isEmpty {
+                                Text("Possibly truncated: \(truncated.joined(separator: ", "))")
+                                    .font(.caption).foregroundStyle(.orange)
                             }
-                        }
-                        .chartXAxis {
-                            AxisMarks(values: .automatic) { value in
-                                AxisGridLine()
-                                AxisValueLabel {
-                                    if let date = value.as(Date.self) {
-                                        Text(date.formatted(axisStyle))
-                                    }
-                                }
-                            }
-                        }
-                        .environment(\.timeZone, DisplayTimeZone.timeZone(offsetSeconds: displayOffset))
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                        let truncated = curve.snapshots.filter(\.truncated).map { snapshotStamp($0.at, offsetSeconds: displayOffset) }
-                        if !truncated.isEmpty {
-                            Text("Possibly truncated: \(truncated.joined(separator: ", "))")
-                                .font(.caption).foregroundStyle(.orange)
                         }
                     }
                 }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -285,16 +338,9 @@ struct SnapshotCurvesView: View {
                 loaded = true
             }
         }
-        .task(id: loaded) {
+        .task(id: CurveRequest(granularity: granularity, utcOffsetSeconds: displayOffset, loaded: loaded)) {
             guard loaded, hasSnapshot else { return }
-            let action = ActionState()
-            curveAction = action
-            await action.load {
-                let result = try await client.snapshotCurve(coinID: coin.id)
-                try Task.checkCancellation()
-                hidden = Set(legendOrder(result.series).dropFirst(10))
-                curve = result
-            }
+            await loadCurve(CurveRequest(granularity: granularity, utcOffsetSeconds: displayOffset, loaded: loaded))
         }
     }
 }
