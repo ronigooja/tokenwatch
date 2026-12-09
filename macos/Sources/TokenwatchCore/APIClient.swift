@@ -250,6 +250,55 @@ public struct APIClient: Sendable {
         try await decode(request(["transfers"], query: filter.queryItems))
     }
 
+    private struct TransferCountResult: Decodable { let count: Int }
+
+    /// Number of stored transfers matching the filter; paging is ignored.
+    public func transferCount(_ filter: TransferFilter = .init()) async throws -> Int {
+        let result: TransferCountResult = try await decode(request(["transfers", "count"], query: filter.filterQueryItems))
+        return result.count
+    }
+
+    private struct TransferDeleteInput: Encodable {
+        let coinId: String?
+        let start: String?
+        let end: String?
+        let minUsd: Double?
+        let maxUsd: Double?
+        let direction: Direction?
+        let entity: String?
+        let address: String?
+        let chain: String?
+        let txhash: String?
+        let expectedCount: Int
+        let all: Bool?
+
+        init(filter: TransferFilter, expectedCount: Int) {
+            func nonempty(_ value: String?) -> String? { value.flatMap { $0.isEmpty ? nil : $0 } }
+            coinId = nonempty(filter.coinId)
+            start = filter.start.map(WireDate.timestamp)
+            end = filter.end.map(WireDate.timestamp)
+            minUsd = filter.minUsd
+            maxUsd = filter.maxUsd
+            direction = filter.direction
+            entity = nonempty(filter.entity)
+            address = nonempty(filter.address)
+            chain = nonempty(filter.chain)
+            txhash = nonempty(filter.txhash)
+            self.expectedCount = expectedCount
+            all = filter.hasFilters ? nil : true
+        }
+    }
+
+    private struct DeleteTransfersResult: Decodable { let deleted: Int }
+
+    /// Deletes every transfer matching the filter; an empty filter deletes all transfers (`all: true`).
+    /// Throws HTTP 409 when the live count differs from `expectedCount`; nothing is deleted then.
+    public func deleteTransfers(_ filter: TransferFilter, expectedCount: Int) async throws -> Int {
+        let input = TransferDeleteInput(filter: filter, expectedCount: expectedCount)
+        let result: DeleteTransfersResult = try await decode(request(["transfers", "delete"], method: "POST", body: input))
+        return result.deleted
+    }
+
     /// Curves for the given entities, or for every entity in the coin's retained snapshots when `entityIDs` is nil or empty.
     /// `granularity` is omitted for `.snapshot` (server default). `utcOffsetSeconds` is the display offset used for buckets.
     public func snapshotCurve(coinID: String, entityIDs: [String]? = nil, start: String? = nil, end: String? = nil,

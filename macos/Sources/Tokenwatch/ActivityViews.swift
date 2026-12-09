@@ -193,8 +193,10 @@ struct TransfersView: View {
     @State private var minUSD = ""
     @State private var maxUSD = ""
     @State private var rows: [Transfer] = []
+    @State private var count: Int?
     @State private var coins: [Coin] = []
     @State private var selection: String?
+    @State private var confirmingDelete = false
     @State private var filterTask: Task<Void, Never>?
 
     var body: some View {
@@ -227,14 +229,25 @@ struct TransfersView: View {
             transferTable
             Text(rows.first(where: { $0.id == selection }).map { $0.txhash ?? "No transaction hash" } ?? " ")
                 .font(.caption.monospaced()).lineLimit(1).textSelection(.enabled)
-            Pager(page: applied.page, count: rows.count, busy: action.busy) { offset in
-                action.run {
-                    var filter = applied
-                    filter.page = Page(offset: offset)
-                    try await load(filter)
+            ToolbarRow(leading: {
+                Pager(page: applied.page, count: rows.count, busy: action.busy) { offset in
+                    action.run {
+                        var filter = applied
+                        filter.page = Page(offset: offset)
+                        try await load(filter)
+                    }
                 }
-            }
+                Text(count.map { "\($0.formatted()) results" } ?? " ").monospacedDigit().foregroundStyle(.secondary)
+            }, trailing: {
+                Button("Delete Results…", role: .destructive) { confirmingDelete = true }
+                    .disabled((count ?? 0) == 0 || action.busy)
+            })
         }.pageLayout().navigationTitle("Transfer History")
+            .confirmationDialog(deleteTitle, isPresented: $confirmingDelete, titleVisibility: .visible) {
+                Button("Delete Transfers", role: .destructive) { deleteMatching() }
+            } message: {
+                Text(deleteMessage)
+            }
             .task { await action.load { try await load(applied) } }
             .task { coins = (try? await client.coins()) ?? [] }
             .onChange(of: coin) { _, _ in scheduleApply(debounced: true) }
@@ -303,11 +316,57 @@ struct TransfersView: View {
     }
 
     private func load(_ filter: TransferFilter) async throws {
-        let fetched = try await client.transfers(filter)
+        async let fetched = client.transfers(filter)
+        async let total = client.transferCount(filter)
+        let (page, matching) = try await (fetched, total)
         try Task.checkCancellation()
-        rows = fetched
+        rows = page
+        count = matching
         applied = filter
         selection = nil
+    }
+
+    private var deleteTitle: String {
+        let total = (count ?? 0).formatted()
+        return applied.hasFilters ? "Delete \(total) transfers matching the current filters?" : "Delete all \(total) stored transfers?"
+    }
+
+    private var deleteMessage: String {
+        guard applied.hasFilters else { return "No filter is applied, so this deletes every stored transfer. This cannot be undone." }
+        return "Filters: \(appliedDescriptions.joined(separator: ", ")). This cannot be undone."
+    }
+
+    private var appliedDescriptions: [String] {
+        var parts: [String] = []
+        if let coinId = applied.coinId { parts.append("coin \(coinLabel(coinId, coins))") }
+        if let start = applied.start { parts.append("from \(start.formatted(DisplayTimeZone.dateTimeStyle(offsetSeconds: displayOffset)))") }
+        if let end = applied.end { parts.append("through \(end.formatted(DisplayTimeZone.dateTimeStyle(offsetSeconds: displayOffset)))") }
+        if let minUsd = applied.minUsd { parts.append("USD at least \(usd(minUsd))") }
+        if let maxUsd = applied.maxUsd { parts.append("USD at most \(usd(maxUsd))") }
+        if let direction = applied.direction { parts.append("direction \(direction.rawValue)") }
+        if let entity = applied.entity { parts.append("entity \"\(entity)\"") }
+        if let address = applied.address { parts.append("address \"\(address)\"") }
+        if let chain = applied.chain { parts.append("chain \(chain)") }
+        if let txhash = applied.txhash { parts.append("transaction hash \"\(txhash)\"") }
+        return parts
+    }
+
+    private func deleteMatching() {
+        let filter = applied
+        let expected = count ?? 0
+        action.run {
+            do {
+                _ = try await client.deleteTransfers(filter, expectedCount: expected)
+            } catch let error as APIError {
+                if case .http(409, _) = error { await reloadCount(filter) }
+                throw error
+            }
+            try await load(applied)
+        }
+    }
+
+    private func reloadCount(_ filter: TransferFilter) async {
+        if let total = try? await client.transferCount(filter) { count = total }
     }
 }
 

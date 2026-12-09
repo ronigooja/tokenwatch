@@ -60,11 +60,18 @@ public struct TransferFilter: Sendable, Equatable {
     public init() {}
 
     public var queryItems: [URLQueryItem] {
+        filterQueryItems + page.queryItems
+    }
+
+    /// Filter query items without paging; shared by listing, counting, and deletion.
+    public var filterQueryItems: [URLQueryItem] {
         items([("coin_id", coinId), ("start", start.map(WireDate.timestamp)), ("end", end.map(WireDate.timestamp)),
                ("min_usd", minUsd.map { String($0) }), ("max_usd", maxUsd.map { String($0) }),
                ("direction", direction?.rawValue), ("entity", entity), ("address", address),
-               ("chain", chain), ("txhash", txhash)]) + page.queryItems
+               ("chain", chain), ("txhash", txhash)])
     }
+
+    public var hasFilters: Bool { !filterQueryItems.isEmpty }
 }
 
 public struct EventFilter: Sendable, Equatable {
