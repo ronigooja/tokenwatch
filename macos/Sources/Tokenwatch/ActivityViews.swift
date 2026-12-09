@@ -375,7 +375,7 @@ private func restartFilter(after previous: Task<Void, Never>?, action: ActionSta
                            _ work: @escaping @MainActor () async throws -> Void) -> Task<Void, Never> {
     previous?.cancel()
     return Task {
-        if debounced { try? await Task.sleep(for: .milliseconds(300)) }
+        if debounced { try? await Task.sleep(for: .milliseconds(500)) }
         await previous?.value
         while action.busy, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(50)) }
         guard !Task.isCancelled else { return }
