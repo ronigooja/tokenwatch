@@ -14,6 +14,7 @@ from .upstream import BadResponse
 BALANCE_PATH = "/intelligence/entity_balance_changes"
 BALANCE_LIMIT = 50
 TRANSFER_LIMIT = 100
+TRANSFER_OVERLAP = 0.1
 
 
 def balance_params(interval, balance_min, pricing_ids):
@@ -150,7 +151,7 @@ class Collectors:
             if baseline and stamp > baseline.last_poll:
                 observed = len(new_ids) / (stamp - baseline.last_poll)
                 rate = observed if rate is None else (observed + rate) / 2
-            interval = 0.5 * TRANSFER_LIMIT / rate if rate else maximum
+            interval = (1 - TRANSFER_OVERLAP) * TRANSFER_LIMIT / rate if rate else maximum
             if gap:
                 interval = min(interval, baseline.interval) / 2
                 alert(db, f"transfer_gap:{coin.id}:{next(iter(rows))}", "transfer_gap",
