@@ -318,6 +318,8 @@ private struct JobForm: View {
                 TextField("Minimum USD", text: $minimum)
                 Text("Snapshots are collected automatically. Set how long each cycle lasts.")
                     .font(.caption).foregroundStyle(.secondary)
+            } else if job?.kind == .prices {
+                LabeledContent("Job type", value: JobKind.prices.rawValue)
             } else if isTransferJob {
                 LabeledContent("Job type", value: JobKind.transfers.rawValue)
                 LabeledContent("Coin", value: job?.coinId.map { coinLabel($0, coins) } ?? "—")
@@ -360,7 +362,7 @@ private struct JobForm: View {
         }
         let coinId = isTransferJob ? job?.coinId : nil
         if isTransferJob, coinId == nil { throw InputError("This transfers job has no coin.") }
-        let body = JobInput(kind: isTransferJob ? .transfers : kind, accountId: account.nonblank,
+        let body = JobInput(kind: isTransferJob ? .transfers : kind, accountId: job?.kind == .prices ? nil : account.nonblank,
                             coinId: coinId, options: JobOptions(balanceMin: nil),
                             intervalSeconds: interval, enabled: enabled)
         onSave(try await client.saveJob(body, id: job?.id))

@@ -529,6 +529,13 @@ final class APIClientTests: XCTestCase {
         XCTAssertEqual(JobKind.editable, [.coinCatalog])
     }
 
+    func testJobDecodesPricesKind() throws {
+        let scheduled = #"{"id":8,"kind":"prices","account_id":null,"coin_id":null,"options":{"balance_min":null},"interval_seconds":600,"enabled":true,"next_run":0,"wait_reason":null,"last_error":null}"#
+        let job = try APIClient.decoder().decode(Job.self, from: Data(scheduled.utf8))
+        XCTAssertEqual(job.kind, .prices)
+        XCTAssertFalse(JobKind.editable.contains(.prices))
+    }
+
     func testSnapshotCycleJobEncodesBackendShape() throws {
         let encoder = JSONEncoder()
         encoder.keyEncodingStrategy = .convertToSnakeCase

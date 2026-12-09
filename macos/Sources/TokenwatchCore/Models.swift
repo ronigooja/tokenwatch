@@ -50,7 +50,7 @@ public enum RuleDirection: String, Codable, Sendable, CaseIterable {
     public var isBalance: Bool { self == .increase || self == .decrease }
 }
 public enum JobKind: String, Codable, Sendable, CaseIterable {
-    case transfers, coinCatalog = "coin_catalog", snapshots
+    case transfers, coinCatalog = "coin_catalog", snapshots, prices
 
     public static let editable: [JobKind] = [.coinCatalog]
 }
