@@ -6,7 +6,7 @@ final class SnapshotInterpretationTests: XCTestCase {
     private func row(_ id: String, name: String? = nil, units: Double?, usd: Double? = nil,
                      prevUnits: Double? = nil, prevUSD: Double? = nil) -> SnapshotRow {
         SnapshotRow(entityId: id, entityName: name, entityType: nil, balanceUnit: units, balanceUsd: usd,
-                    prevBalanceUnit: prevUnits, prevBalanceUsd: prevUSD, tokenBalances: nil)
+                    prevBalanceUnit: prevUnits, prevBalanceUsd: prevUSD)
     }
 
     func testCompactNumberUsesKMBWithTwoDecimals() {
@@ -30,11 +30,10 @@ final class SnapshotInterpretationTests: XCTestCase {
     }
 
     func testNullPreviousValuesRemainUnknown() throws {
-        let json = #"{"entity_id":"x","entity_name":null,"entity_type":null,"balance_unit":3,"balance_usd":5,"prev_balance_unit":null,"prev_balance_usd":null,"token_balances":null}"#
+        let json = #"{"entity_id":"x","entity_name":null,"entity_type":null,"balance_unit":3,"balance_usd":5,"prev_balance_unit":null,"prev_balance_usd":null}"#
         let decoded = try APIClient.decoder().decode(SnapshotRow.self, from: Data(json.utf8))
         XCTAssertNil(decoded.prevBalanceUnit)
         XCTAssertNil(decoded.prevBalanceUsd)
-        XCTAssertNil(decoded.tokenBalances)
         XCTAssertNil(decoded.changeUSD)
         let zero = row("zero", units: 3, usd: 5, prevUnits: 0, prevUSD: 0)
         for ascending in [true, false] {
@@ -43,6 +42,12 @@ final class SnapshotInterpretationTests: XCTestCase {
         }
     }
 
+    func testRowDecodingIgnoresLegacyTokenBalances() throws {
+        let json = #"{"entity_id":"x","entity_name":null,"entity_type":null,"balance_unit":3,"balance_usd":5,"prev_balance_unit":null,"prev_balance_usd":null,"token_balances":{"internal_id":"raw-1"}}"#
+        let decoded = try APIClient.decoder().decode(SnapshotRow.self, from: Data(json.utf8))
+        XCTAssertEqual(decoded.entityId, "x")
+        XCTAssertEqual(decoded.balanceUnit, 3)
+    }
 
     func testIndexFiltersBySymbolOnlyAndSortsStably() {
         let coins = [
