@@ -236,7 +236,7 @@ private let snapshotCoinsFixture = #"[{"id":"bitcoin-fixture","symbol":"BTC","la
 
 private let snapshotListFixture = #"{"id":42,"created_at":"2026-01-02T03:04:05Z","interval":"7d","pricing_ids":["bitcoin-fixture"],"truncated":true}"#
 
-private let snapshotDetailFixture = #"{"id":42,"created_at":"2026-01-02T03:04:05Z","interval":"7d","pricing_ids":null,"truncated":false,"rows":[{"entity_id":"owner_a","entity_name":"Owner A","entity_type":"exchange","balance_unit":5,"balance_usd":null,"prev_balance_unit":null,"prev_balance_usd":null,"token_balances":{"internal_id":"raw-1"}}]}"#
+private let snapshotDetailFixture = #"{"id":42,"created_at":"2026-01-02T03:04:05Z","interval":"7d","pricing_ids":null,"truncated":false,"rows":[{"entity_id":"owner_a","entity_name":"Owner A","entity_type":"exchange","balance_unit":5,"balance_usd":null,"prev_balance_unit":null,"prev_balance_usd":null}]}"#
 
 final class APIClientTests: XCTestCase {
     func testDeleteEvents() async throws {

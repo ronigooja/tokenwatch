@@ -262,7 +262,6 @@ public struct Snapshot: Codable, Sendable, Identifiable {
     public let truncated: Bool
 }
 
-/// `tokenBalances` may contain internal identifiers and is decoded but never displayed.
 public struct SnapshotRow: Codable, Sendable, Identifiable {
     public var id: String { entityId }
     public let entityId: String
@@ -272,7 +271,6 @@ public struct SnapshotRow: Codable, Sendable, Identifiable {
     public let balanceUsd: Double?
     public let prevBalanceUnit: Double?
     public let prevBalanceUsd: Double?
-    public let tokenBalances: JSONValue?
 }
 
 public struct SnapshotDetail: Codable, Sendable, Identifiable {
