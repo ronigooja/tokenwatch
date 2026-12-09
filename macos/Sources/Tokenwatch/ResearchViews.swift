@@ -112,12 +112,19 @@ struct SnapshotCurvesView: View {
         var id: String { "\(entityId):\(date.timeIntervalSince1970)" }
     }
 
+    /// Identifies one curve request. Changing any field refetches.
+    private struct CurveRequest: Equatable {
+        let granularity: CurveGranularity
+        let utcOffsetSeconds: Int
+        let loaded: Bool
+    }
+
     let client: APIClient
     let coin: SnapshotCoin
     @Binding var granularity: CurveGranularity
     @State private var hidden: Set<String> = []
     @State private var curve: SnapshotCurve?
-    @State private var plotPoints: [CurvePlotPoint] = []
+    @State private var plot: [ChartPoint] = []
     @State private var hoverTimes: [Date] = []
     @State private var scrollX = Date()
     @State private var hasSnapshot = false
@@ -180,33 +187,38 @@ struct SnapshotCurvesView: View {
         }
     }
 
-    private var entityNames: [String: String] {
-        guard let curve else { return [:] }
-        return curve.series.compactMapValues { $0.compactMap(\.entityName).first }
-    }
-
-    private var points: [ChartPoint] {
-        let names = entityNames
-        return plotPoints.map { entry in
-            ChartPoint(entityId: entry.entityId, date: entry.at, value: entry.balanceUnit,
-                       label: names[entry.entityId] ?? entry.entityId,
-                       segment: "\(entry.entityId):\(entry.segment)")
+    private func buildPlot(_ result: SnapshotCurve, granularity: CurveGranularity, utcOffsetSeconds: Int) -> [ChartPoint] {
+        let times = result.snapshots.map(\.at).sorted()
+        return result.series.keys.sorted().flatMap { id -> [ChartPoint] in
+            let label = result.series[id]?.compactMap(\.entityName).first ?? id
+            let sorted = (result.series[id] ?? []).sorted { $0.at < $1.at }
+            let segments = CurveSegments.segments(for: sorted.map(\.at), granularity: granularity, snapshotTimes: times,
+                                                  utcOffsetSeconds: utcOffsetSeconds)
+            return zip(sorted, segments).compactMap { point, segment in
+                guard let segment else { return nil }
+                return ChartPoint(entityId: id, date: point.at, value: point.balanceUnit, label: label,
+                                  segment: "\(id):\(segment)")
+            }
         }
     }
 
-    private func rebuildPlot() {
-        hoverAt = nil
-        guard let curve else {
-            plotPoints = []
-            hoverTimes = []
-            return
-        }
-        let built = CurveBuckets.plotPoints(series: curve.series, snapshotTimes: snapshotTimes, granularity: granularity,
-                                            timeZone: DisplayTimeZone.timeZone(offsetSeconds: displayOffset))
-        plotPoints = built
-        hoverTimes = Set(built.map(\.at)).sorted()
-        if let oldest = hoverTimes.first, let newest = hoverTimes.last {
-            scrollX = max(oldest, newest.addingTimeInterval(-granularity.visibleSeconds))
+    private func loadCurve(_ request: CurveRequest) async {
+        let action = ActionState()
+        curveAction = action
+        await action.load {
+            let start = request.granularity == .snapshot ? CurveQuery.snapshotStart(now: Date()) : nil
+            let result = try await client.snapshotCurve(coinID: coin.id, start: start, granularity: request.granularity,
+                                                        utcOffsetSeconds: request.utcOffsetSeconds)
+            try Task.checkCancellation()
+            hidden = Set(legendOrder(result.series).dropFirst(10))
+            curve = result
+            plot = buildPlot(result, granularity: request.granularity, utcOffsetSeconds: request.utcOffsetSeconds)
+            hoverTimes = Set(plot.map(\.date)).sorted()
+            hoverAt = nil
+            if let newest = hoverTimes.last {
+                let oldest = hoverTimes.first ?? newest
+                scrollX = max(oldest, newest.addingTimeInterval(-request.granularity.visibleSeconds))
+            }
         }
     }
 
@@ -224,12 +236,11 @@ struct SnapshotCurvesView: View {
                                 ForEach(CurveGranularity.allCases) { item in Text(item.title).tag(item) }
                             }.pickerStyle(.segmented).labelsHidden().fixedSize()
                         }, trailing: { EmptyView() })
-                        if plotPoints.isEmpty && !curveAction.busy {
+                        if plot.isEmpty && !curveAction.busy {
                             Text("No data in range.").foregroundStyle(.secondary)
                         } else {
-                            let allPoints = points
                             let ids = legendOrder(curve.series)
-                            let names = entityNames
+                            let names = curve.series.compactMapValues { $0.compactMap(\.entityName).first }
                             let range = ids.indices.map { colors[$0 % colors.count] }
                             LegendFlow {
                                 ForEach(Array(ids.enumerated()), id: \.element) { index, id in
@@ -241,7 +252,7 @@ struct SnapshotCurvesView: View {
                             if ids.allSatisfy({ hidden.contains($0) }) {
                                 Text("No entities shown.").foregroundStyle(.secondary)
                             }
-                            let shown = allPoints.filter { !hidden.contains($0.entityId) }
+                            let shown = plot.filter { !hidden.contains($0.entityId) }
                             Chart {
                                 ForEach(shown) { entry in
                                     LineMark(x: .value("Time", entry.date), y: .value("Units", entry.value),
@@ -327,19 +338,9 @@ struct SnapshotCurvesView: View {
                 loaded = true
             }
         }
-        .task(id: loaded) {
+        .task(id: CurveRequest(granularity: granularity, utcOffsetSeconds: displayOffset, loaded: loaded)) {
             guard loaded, hasSnapshot else { return }
-            let action = ActionState()
-            curveAction = action
-            await action.load {
-                let result = try await client.snapshotCurve(coinID: coin.id)
-                try Task.checkCancellation()
-                hidden = Set(legendOrder(result.series).dropFirst(10))
-                curve = result
-                rebuildPlot()
-            }
+            await loadCurve(CurveRequest(granularity: granularity, utcOffsetSeconds: displayOffset, loaded: loaded))
         }
-        .onChange(of: granularity) { _, _ in rebuildPlot() }
-        .onChange(of: displayOffset) { _, _ in rebuildPlot() }
     }
 }
