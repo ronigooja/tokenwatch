@@ -58,6 +58,13 @@ struct SnapshotsView: View {
                 TableColumn("Coin", sortUsing: SnapshotCoinOrder(field: .symbol)) { (coin: SnapshotCoin) in
                     Text(coin.symbol).lineLimit(1)
                 }.width(min: 80, ideal: 110, max: 160)
+                TableColumn("Price", sortUsing: SnapshotCoinOrder(field: .price)) { (coin: SnapshotCoin) in
+                    Text(coin.price.map { SnapshotPrice.format($0) } ?? "–")
+                        .monospacedDigit().frame(maxWidth: .infinity, alignment: .trailing)
+                }.width(min: 90, ideal: 120)
+                TableColumn("24-hour (%)", sortUsing: SnapshotCoinOrder(field: .change24h)) { (coin: SnapshotCoin) in
+                    SnapshotChangeCell(coin: coin)
+                }.width(min: 90, ideal: 120)
                 TableColumn("Holdings (units)", sortUsing: SnapshotCoinOrder(field: .holdings)) { (coin: SnapshotCoin) in
                     Text(coin.holdingsUnits.map { CompactNumber.format($0) } ?? "–")
                         .monospacedDigit().frame(maxWidth: .infinity, alignment: .trailing)
@@ -93,6 +100,32 @@ struct SnapshotsView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+}
+
+/// 24-hour percent with a subtle boost marker. The marker keeps its width while hidden so rows do not shift.
+@MainActor
+struct SnapshotChangeCell: View {
+    let coin: SnapshotCoin
+
+    private var boostHelp: String? {
+        guard let until = coin.boostUntil, let interval = coin.boostIntervalSeconds else { return nil }
+        return SnapshotBoost.helpText(until: until, intervalSeconds: interval)
+    }
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Spacer(minLength: 0)
+            Text(coin.change24HPercent.map { CompactNumber.format($0, signed: true) } ?? "–")
+                .monospacedDigit()
+            Image(systemName: "arrow.up.right")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .frame(width: 10)
+                .opacity(boostHelp == nil ? 0 : 1)
+                .help(boostHelp ?? "")
+        }
+        .frame(maxWidth: .infinity, alignment: .trailing)
     }
 }
 
