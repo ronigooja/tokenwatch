@@ -58,6 +58,8 @@ A subscription owns its coin's `transfers` job: saving it creates a missing job 
 
 ## Entity balance snapshots
 
+The read-only snapshot MCP server is documented in [mcp/README.md](../mcp/README.md).
+
 The singleton `snapshots` job uses any eligible account and stores its non-negative integer `balance_min` floor in job options. It issues one [balance request](arkham-upstream.md#endpoints) per slot, without trying a second account on failure. Eligible targets are supported, nonexcluded, mapped catalog coins, grouped by their exact Arkham pricing ID without chain filters. Selection tries never-attempted IDs first, then the least recently attempted, with ties broken by exact ID. A dispatched failure advances the rotation but does not store a snapshot. In-flight results keep the pricing ID requested, even if catalog eligibility or mappings change before completion.
 
 The database reserves a slot with account spacing before dispatch, using `interval_seconds / distinct eligible IDs` as the spacing. After the attempt settles, the next slot is at least that spacing after completion. An account wait does not consume a slot, and missed slots are not replayed. The reservation survives a service restart separately from the Jobs API's scheduling fields; recovery waits a full slot if a prior attempt did not settle. Active boosts add requests independently of the base rotation, selecting the earliest due target. Consecutive boost requests are separated by at least one base slot spacing, including after recovery; base and boost requests share only the account gate's pacing and failure behavior. A boost attempt does not reorder the base rotation. See [deployment](deployment.md#snapshot-job) for configuration.
