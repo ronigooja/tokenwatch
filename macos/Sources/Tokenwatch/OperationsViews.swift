@@ -5,18 +5,13 @@ import TokenwatchCore
 struct CoinPicker: View {
     let coins: [Coin]
     @Binding var selection: String
+    /// True while non-empty text names no single coin. Pages use it to hide results instead of treating `selection` as no filter.
+    var unresolved: Binding<Bool>? = nil
     @State private var text = ""
     @State private var suggesting = false
     @FocusState private var focused: Bool
 
-    private func label(_ coin: Coin) -> String { "\(coin.symbol) · \(coin.id)" }
-
-    private func resolve(_ value: String) -> String {
-        let query = value.trimmingCharacters(in: .whitespaces)
-        if let coin = coins.first(where: { $0.id == query || label($0) == query }) { return coin.id }
-        let bySymbol = coins.filter { $0.symbol.caseInsensitiveCompare(query) == .orderedSame }
-        return bySymbol.count == 1 ? bySymbol[0].id : ""
-    }
+    private func label(_ coin: Coin) -> String { CoinResolution.label(coin) }
 
     private var matches: [Coin] {
         let query = text.trimmingCharacters(in: .whitespaces)
@@ -32,11 +27,13 @@ struct CoinPicker: View {
             .textFieldStyle(.roundedBorder)
             .frame(minWidth: 220, maxWidth: .infinity)
             .onChange(of: text) { _, value in
-                selection = resolve(value)
+                let resolution = CoinResolution.resolve(text: value, coins: coins)
+                selection = resolution.coinId ?? ""
+                unresolved?.wrappedValue = resolution.isUnresolved
                 suggesting = focused && !value.isEmpty && selection.isEmpty
             }
             .onChange(of: selection) { _, value in
-                if value.isEmpty, !resolve(text).isEmpty { text = "" }
+                if value.isEmpty, CoinResolution.resolve(text: text, coins: coins).coinId != nil { text = "" }
             }
             .onChange(of: focused) { _, isFocused in suggesting = isFocused && !text.isEmpty && selection.isEmpty }
             .popover(isPresented: $suggesting, arrowEdge: .bottom) {

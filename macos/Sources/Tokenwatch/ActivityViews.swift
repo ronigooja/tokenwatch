@@ -9,6 +9,7 @@ struct EventsView: View {
     @State private var draft = EventFilter()
     @State private var applied = EventFilter()
     @State private var coin = ""
+    @State private var coinUnresolved = false
     @State private var kind = ""
     @State private var minUSD = ""
     @State private var maxUSD = ""
@@ -20,6 +21,7 @@ struct EventsView: View {
     @State private var filterTask: Task<Void, Never>?
 
     private var events: [Event] {
+        guard !coinUnresolved else { return [] }
         var values: [Int: Event] = [:]
         if applied.page.offset == 0 {
             for event in model.live { values[event.id] = event }
@@ -37,7 +39,7 @@ struct EventsView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Metrics.gap) {
             FilterRow {
-                CoinPicker(coins: coins, selection: $coin)
+                CoinPicker(coins: coins, selection: $coin, unresolved: $coinUnresolved)
                 Picker("Level", selection: $draft.level) {
                     Text("All").tag(nil as Level?)
                     ForEach(Level.allCases, id: \.self) { level in Text(level.rawValue).tag(Optional(level)) }
@@ -85,7 +87,8 @@ struct EventsView: View {
                 Button("Delete…", role: .destructive) { confirming = true }.disabled(selection.isEmpty || action.busy)
             })
         }.pageLayout()
-        .onChange(of: coin) { _, _ in scheduleApply(debounced: true) }
+        .onChange(of: coin) { _, _ in coinChanged() }
+        .onChange(of: coinUnresolved) { _, _ in coinChanged() }
         .onChange(of: kind) { _, _ in scheduleApply(debounced: true) }
         .onChange(of: minUSD) { _, _ in scheduleApply(debounced: true) }
         .onChange(of: maxUSD) { _, _ in scheduleApply(debounced: true) }
@@ -128,6 +131,16 @@ struct EventsView: View {
         filterTask = restartFilter(after: filterTask, action: action, debounced: debounced) { try await applyIfChanged() }
     }
 
+    /// Resolution is a discrete change, so it applies immediately; unresolved text shows nothing and sends no request.
+    private func coinChanged() {
+        if coinUnresolved {
+            rows = []
+            selection = []
+        } else {
+            scheduleApply(debounced: false)
+        }
+    }
+
     private func applyIfChanged() async throws {
         var current = applied
         current.page = Page()
@@ -153,8 +166,10 @@ struct EventsView: View {
     }
 
     private func load(_ filter: EventFilter) async throws {
+        guard !coinUnresolved else { rows = []; selection = []; return }
         let fetched = try await client.events(filter)
         try Task.checkCancellation()
+        guard !coinUnresolved else { rows = []; selection = []; return }
         rows = fetched
         applied = filter
         await model.resolveCoins(rows.map(\.coinId))
@@ -186,6 +201,7 @@ struct TransfersView: View {
     @State private var draft = TransferFilter()
     @State private var applied = TransferFilter()
     @State private var coin = ""
+    @State private var coinUnresolved = false
     @State private var entity = ""
     @State private var address = ""
     @State private var chain = ""
@@ -203,7 +219,7 @@ struct TransfersView: View {
         VStack(alignment: .leading, spacing: Metrics.gap) {
             ActionNotice(action: action, showsProgress: false)
             FilterRow {
-                CoinPicker(coins: coins, selection: $coin)
+                CoinPicker(coins: coins, selection: $coin, unresolved: $coinUnresolved)
                 TextField("Min USD", text: $minUSD).textFieldStyle(.roundedBorder).frame(maxWidth: .infinity)
                 TextField("Max USD", text: $maxUSD).textFieldStyle(.roundedBorder).frame(maxWidth: .infinity)
                 Picker("Direction", selection: $draft.direction) {
@@ -250,7 +266,8 @@ struct TransfersView: View {
             }
             .task { await action.load { try await load(applied) } }
             .task { coins = (try? await client.coins()) ?? [] }
-            .onChange(of: coin) { _, _ in scheduleApply(debounced: true) }
+            .onChange(of: coin) { _, _ in coinChanged() }
+            .onChange(of: coinUnresolved) { _, _ in coinChanged() }
             .onChange(of: minUSD) { _, _ in scheduleApply(debounced: true) }
             .onChange(of: maxUSD) { _, _ in scheduleApply(debounced: true) }
             .onChange(of: draft.direction) { _, _ in scheduleApply(debounced: false) }
@@ -265,6 +282,17 @@ struct TransfersView: View {
 
     private func scheduleApply(debounced: Bool) {
         filterTask = restartFilter(after: filterTask, action: action, debounced: debounced) { try await applyIfChanged() }
+    }
+
+    /// Resolution is a discrete change, so it applies immediately; unresolved text shows nothing and sends no request.
+    private func coinChanged() {
+        if coinUnresolved {
+            rows = []
+            count = 0
+            selection = nil
+        } else {
+            scheduleApply(debounced: false)
+        }
     }
 
     private func applyIfChanged() async throws {
@@ -316,10 +344,12 @@ struct TransfersView: View {
     }
 
     private func load(_ filter: TransferFilter) async throws {
+        guard !coinUnresolved else { rows = []; count = 0; selection = nil; return }
         async let fetched = client.transfers(filter)
         async let total = client.transferCount(filter)
         let (page, matching) = try await (fetched, total)
         try Task.checkCancellation()
+        guard !coinUnresolved else { rows = []; count = 0; selection = nil; return }
         rows = page
         count = matching
         applied = filter
@@ -352,8 +382,8 @@ struct TransfersView: View {
     }
 
     private func deleteMatching() {
+        guard !coinUnresolved, let expected = count else { return }
         let filter = applied
-        let expected = count ?? 0
         action.run {
             do {
                 _ = try await client.deleteTransfers(filter, expectedCount: expected)
