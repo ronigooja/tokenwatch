@@ -61,11 +61,13 @@ public enum SnapshotPrice {
 
 /// Subtitle for the boost indicator, e.g. "Boosted until <date>, every 1 hr".
 public enum SnapshotBoost {
-    public static func helpText(until: Date, intervalSeconds: Int) -> String {
+    public static func helpText(until: Date, intervalSeconds: Int, timeZone: TimeZone) -> String {
         let duration = Duration.seconds(intervalSeconds)
             .formatted(.units(allowed: [.days, .hours, .minutes, .seconds], width: .wide)
                 .locale(Locale(identifier: "en_US_POSIX")))
-        return "Boosted until \(until.formatted(date: .abbreviated, time: .shortened)), every \(duration)"
+        var style = Date.FormatStyle(date: .abbreviated, time: .shortened)
+        style.timeZone = timeZone
+        return "Boosted until \(until.formatted(style)), every \(duration)"
     }
 }
 

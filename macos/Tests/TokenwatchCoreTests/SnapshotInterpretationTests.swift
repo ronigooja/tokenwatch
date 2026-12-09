@@ -111,9 +111,20 @@ final class SnapshotInterpretationTests: XCTestCase {
 
     func testBoostHelpTextNamesEndAndInterval() {
         let until = Date(timeIntervalSince1970: 1_800_000_000)
-        let text = SnapshotBoost.helpText(until: until, intervalSeconds: 900)
+        let text = SnapshotBoost.helpText(until: until, intervalSeconds: 900, timeZone: DisplayTimeZone.timeZone(offsetSeconds: 28_800))
         XCTAssertTrue(text.hasPrefix("Boosted until "))
         XCTAssertTrue(text.hasSuffix(", every 15 minutes"))
+    }
+
+    func testBoostHelpTextUsesGivenTimeZone() {
+        let until = Date(timeIntervalSince1970: 1_800_000_000)
+        let utc = SnapshotBoost.helpText(until: until, intervalSeconds: 900, timeZone: DisplayTimeZone.timeZone(offsetSeconds: 0))
+        let east = SnapshotBoost.helpText(until: until, intervalSeconds: 900, timeZone: DisplayTimeZone.timeZone(offsetSeconds: 14 * 3_600))
+        let west = SnapshotBoost.helpText(until: until, intervalSeconds: 900, timeZone: DisplayTimeZone.timeZone(offsetSeconds: -12 * 3_600))
+        XCTAssertNotEqual(utc, east)
+        XCTAssertNotEqual(utc, west)
+        XCTAssertNotEqual(east, west)
+        XCTAssertTrue(east.hasSuffix(", every 15 minutes"))
     }
 
     func testSortSelectionFlipsActiveColumnAndStartsOtherColumnsAscending() {

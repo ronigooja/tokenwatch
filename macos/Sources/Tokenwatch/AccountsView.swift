@@ -5,6 +5,7 @@ import TokenwatchCore
 struct AccountsView: View {
     let client: APIClient
     @ObservedObject var store: AccountStore
+    @AppStorage(DisplayTimeZone.storageKey) private var displayOffset = DisplayTimeZone.defaultOffsetSeconds
     private var accounts: [Account] { store.accounts }
     @State private var lastPause: [String: Event] = [:]
     @State private var selection: String?
@@ -69,10 +70,10 @@ struct AccountsView: View {
             VStack(alignment: .leading, spacing: Metrics.gap) {
                 if let account = selected {
                     if let event = lastPause[account.id], case .string(let reason)? = event.data["reason"] {
-                        Text("Last pause alert: \(reason) · \(event.createdAt.formatted())")
+                        Text("Last pause alert: \(reason) · \(event.createdAt.formatted(displayStyle))")
                     }
                     if account.availableAt > 0 {
-                        Text("Available at: \(Date(timeIntervalSince1970: account.availableAt).formatted())")
+                        Text("Available at: \(Date(timeIntervalSince1970: account.availableAt).formatted(displayStyle))")
                     }
                 }
                 if let loginNote { Text(loginNote).foregroundStyle(.secondary) }
@@ -113,6 +114,8 @@ struct AccountsView: View {
                 Button("Delete Account", role: .destructive) { action.run { try await deleteSelected() } }
             }
     }
+
+    private var displayStyle: Date.FormatStyle { DisplayTimeZone.dateTimeStyle(offsetSeconds: displayOffset) }
 
     private func sessionText(_ account: Account) -> String {
         guard let status = account.sessionStatus else { return "—" }

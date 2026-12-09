@@ -5,6 +5,7 @@ import TokenwatchCore
 struct EventsView: View {
     let client: APIClient
     @ObservedObject var model: AppModel
+    @AppStorage(DisplayTimeZone.storageKey) private var displayOffset = DisplayTimeZone.defaultOffsetSeconds
     @State private var draft = EventFilter()
     @State private var applied = EventFilter()
     @State private var coin = ""
@@ -55,7 +56,9 @@ struct EventsView: View {
             ActionNotice(action: action, showsProgress: false)
             HSplitView {
                 Table(events, selection: $selection) {
-                    TableColumn("Time") { (event: Event) in Text(event.createdAt, format: .dateTime) }
+                    TableColumn("Time") { (event: Event) in
+                        Text(event.createdAt, format: DisplayTimeZone.dateTimeStyle(offsetSeconds: displayOffset))
+                    }
                     TableColumn("Coin") { (event: Event) in Text(event.coinId.map { model.coinLabel($0) } ?? "—") }
                     TableColumn("Event") { (event: Event) in Text(event.kind) }
                     TableColumn("Level") { (event: Event) in
@@ -165,7 +168,7 @@ struct EventsView: View {
                 LabeledContent("Coin", value: event.coinId.map { model.coinLabel($0) } ?? "—")
                 LabeledContent("Rule", value: event.ruleId.map { String($0) } ?? "—")
                 LabeledContent("Level", value: event.level.rawValue)
-                LabeledContent("Last seen", value: event.lastAt.formatted())
+                LabeledContent("Last seen", value: event.lastAt.formatted(DisplayTimeZone.dateTimeStyle(offsetSeconds: displayOffset)))
                 LabeledContent("Count", value: String(event.count))
                 LabeledContent("USD", value: usd(event.usd))
                 Divider()
@@ -178,6 +181,7 @@ struct EventsView: View {
 @MainActor
 struct TransfersView: View {
     let client: APIClient
+    @AppStorage(DisplayTimeZone.storageKey) private var displayOffset = DisplayTimeZone.defaultOffsetSeconds
     @State private var action = ActionState()
     @State private var draft = TransferFilter()
     @State private var applied = TransferFilter()
@@ -259,7 +263,9 @@ struct TransfersView: View {
 
     private var transferTable: some View {
         Table(rows, selection: $selection) {
-            TableColumn("Time") { (row: Transfer) in Text(row.time, format: .dateTime) }.width(min: 110, ideal: 125)
+            TableColumn("Time") { (row: Transfer) in
+                Text(row.time, format: DisplayTimeZone.dateTimeStyle(offsetSeconds: displayOffset))
+            }.width(min: 110, ideal: 125)
             TableColumn("Coin") { (row: Transfer) in Text(row.coinIds.map { coinLabel($0, coins) }.joined(separator: ", ")) }
             TableColumn("Sender") { (row: Transfer) in party(row.fromEntity, row.fromAddress) }
             TableColumn("Recipient") { (row: Transfer) in party(row.toEntity, row.toAddress) }

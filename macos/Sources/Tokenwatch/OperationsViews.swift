@@ -70,6 +70,7 @@ struct AccountPicker: View {
 @MainActor
 struct SubscriptionsView: View {
     let client: APIClient
+    @AppStorage(DisplayTimeZone.storageKey) private var displayOffset = DisplayTimeZone.defaultOffsetSeconds
     @State private var subscriptions: [TokenwatchCore.Subscription] = []
     @State private var coins: [Coin] = []
     @State private var jobs: [Job] = []
@@ -118,7 +119,8 @@ struct SubscriptionsView: View {
                 }).disabled(action.busy)
                 if checkedGap {
                     if let gap {
-                        Text("Latest recorded gap alert: \(gap.createdAt.formatted())").foregroundStyle(.orange)
+                        Text("Latest recorded gap alert: \(gap.createdAt.formatted(DisplayTimeZone.dateTimeStyle(offsetSeconds: displayOffset)))")
+                            .foregroundStyle(.orange)
                     } else {
                         Text("No gap alert found in retained events.").foregroundStyle(.secondary)
                     }
@@ -153,7 +155,7 @@ struct SubscriptionsView: View {
 
     private func nextRun(_ id: String) -> String {
         guard let job = job(id), job.enabled, job.nextRun > 0 else { return "—" }
-        return Date(timeIntervalSince1970: job.nextRun).formatted(.dateTime)
+        return Date(timeIntervalSince1970: job.nextRun).formatted(DisplayTimeZone.dateTimeStyle(offsetSeconds: displayOffset))
     }
 
     private func waiting(_ id: String) -> String { job(id)?.waitReason ?? "—" }
@@ -175,6 +177,7 @@ struct JobsView: View {
     private struct Edit: Identifiable { let id = UUID(); let job: Job? }
 
     let client: APIClient
+    @AppStorage(DisplayTimeZone.storageKey) private var displayOffset = DisplayTimeZone.defaultOffsetSeconds
     @State private var jobs: [Job] = []
     @State private var accounts: [Account] = []
     @State private var coins: [Coin] = []
@@ -235,7 +238,9 @@ struct JobsView: View {
             TableColumn("Minimum USD") { (job: Job) in Text(usd(job.kind == .snapshots ? job.options.balanceMin : nil)) }
             TableColumn("Enabled") { (job: Job) in Text(job.enabled ? "Yes" : "No") }
             TableColumn("Next Run") { (job: Job) in
-                Text(job.nextRun > 0 ? Date(timeIntervalSince1970: job.nextRun).formatted() : "—")
+                Text(job.nextRun > 0
+                     ? Date(timeIntervalSince1970: job.nextRun).formatted(DisplayTimeZone.dateTimeStyle(offsetSeconds: displayOffset))
+                     : "—")
             }
             TableColumn("Wait") { (job: Job) in Text(job.waitReason ?? "—").lineLimit(1).help(job.waitReason ?? "") }
             TableColumn("Last Error") { (job: Job) in Text(job.lastError ?? "").lineLimit(1).help(job.lastError ?? "") }

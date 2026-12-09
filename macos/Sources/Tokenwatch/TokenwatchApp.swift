@@ -415,6 +415,7 @@ private struct SettingsView: View {
     @State private var displayedMask = ""
     @State private var action = ActionState()
     @State private var confirming = false
+    @AppStorage(DisplayTimeZone.storageKey) private var displayOffset = DisplayTimeZone.defaultOffsetSeconds
     @FocusState private var addressFocused: Bool
 
     var body: some View {
@@ -449,6 +450,13 @@ private struct SettingsView: View {
                     Toggle("Local notifications", isOn: Binding(get: { model.notifications }, set: { value in
                         action.run { try await model.setNotifications(value) }
                     }))
+                }
+                Section("Display") {
+                    Picker("Time zone", selection: $displayOffset) {
+                        ForEach(DisplayTimeZone.offsetSeconds, id: \.self) { seconds in
+                            Text(DisplayTimeZone.label(offsetSeconds: seconds)).tag(seconds)
+                        }
+                    }
                 }
             }.formStyle(.grouped)
                 .frame(maxWidth: 560, maxHeight: .infinity, alignment: .topLeading)

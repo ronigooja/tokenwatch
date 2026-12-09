@@ -4,6 +4,7 @@ import TokenwatchCore
 @MainActor
 struct SnapshotsView: View {
     let client: APIClient
+    @AppStorage(DisplayTimeZone.storageKey) private var displayOffset = DisplayTimeZone.defaultOffsetSeconds
     @State private var coins: [SnapshotCoin] = []
     @State private var sortOrder: [SnapshotCoinOrder] = [SnapshotCoinOrder(field: .symbol)]
     @State private var query = ""
@@ -84,7 +85,7 @@ struct SnapshotsView: View {
                 TableColumn("Last Captured", sortUsing: SnapshotCoinOrder(field: .lastCaptured)) { (coin: SnapshotCoin) in
                     Group {
                         if let date = coin.lastCapturedAt {
-                            Text(date, format: .dateTime)
+                            Text(date, format: DisplayTimeZone.dateTimeStyle(offsetSeconds: displayOffset))
                         } else { Text("–").foregroundStyle(.secondary) }
                     }
                     .monospacedDigit().frame(maxWidth: .infinity, alignment: .trailing)
@@ -107,10 +108,12 @@ struct SnapshotsView: View {
 @MainActor
 struct SnapshotChangeCell: View {
     let coin: SnapshotCoin
+    @AppStorage(DisplayTimeZone.storageKey) private var displayOffset = DisplayTimeZone.defaultOffsetSeconds
 
     private var boostHelp: String? {
         guard let until = coin.boostUntil, let interval = coin.boostIntervalSeconds else { return nil }
-        return SnapshotBoost.helpText(until: until, intervalSeconds: interval)
+        return SnapshotBoost.helpText(until: until, intervalSeconds: interval,
+                                      timeZone: DisplayTimeZone.timeZone(offsetSeconds: displayOffset))
     }
 
     var body: some View {

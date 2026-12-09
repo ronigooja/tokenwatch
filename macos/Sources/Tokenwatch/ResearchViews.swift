@@ -86,12 +86,8 @@ private struct CurveLegendItem: View {
     }
 }
 
-private let snapshotUTC = TimeZone(secondsFromGMT: 0) ?? .current
-
-private func snapshotStamp(_ date: Date) -> String {
-    var style = Date.FormatStyle.dateTime
-    style.timeZone = snapshotUTC
-    return date.formatted(style)
+private func snapshotStamp(_ date: Date, offsetSeconds: Int) -> String {
+    date.formatted(DisplayTimeZone.dateTimeStyle(offsetSeconds: offsetSeconds))
 }
 
 @MainActor
@@ -114,6 +110,7 @@ struct SnapshotCurvesView: View {
     @State private var loaded = false
     let initialAction: ActionState
     @Binding var curveAction: ActionState
+    @AppStorage(DisplayTimeZone.storageKey) private var displayOffset = DisplayTimeZone.defaultOffsetSeconds
     private let colors: [Color] = [.blue, .orange, .green, .purple, .pink, .teal, .red, .indigo, .brown, .cyan]
 
     @State private var hoverAt: Date?
@@ -129,9 +126,9 @@ struct SnapshotCurvesView: View {
     }
 
     private var axisStyle: Date.FormatStyle {
-        var style = Date.FormatStyle.dateTime.locale(Locale(identifier: "en_US")).month(.abbreviated).day()
+        var style = DisplayTimeZone.dateTimeStyle(offsetSeconds: displayOffset)
+            .locale(Locale(identifier: "en_US")).month(.abbreviated).day()
         if showsHours { style = style.hour() }
-        style.timeZone = snapshotUTC
         return style
     }
 
@@ -235,7 +232,7 @@ struct SnapshotCurvesView: View {
                                         }
                                     }
                                 if let hoverAt {
-                                    HoverCard(timestamp: snapshotStamp(hoverAt),
+                                    HoverCard(timestamp: snapshotStamp(hoverAt, offsetSeconds: displayOffset),
                                               lines: hoverLines(at: hoverAt, shown: shown, ids: ids, range: range))
                                         .fixedSize()
                                         .offset(x: min(max(hoverX + 12, 0), max(geometry.size.width - 240, 0)), y: 4)
@@ -263,10 +260,10 @@ struct SnapshotCurvesView: View {
                                 }
                             }
                         }
-                        .environment(\.timeZone, snapshotUTC)
+                        .environment(\.timeZone, DisplayTimeZone.timeZone(offsetSeconds: displayOffset))
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                         if let curve {
-                            let truncated = curve.snapshots.filter(\.truncated).map { snapshotStamp($0.at) }
+                            let truncated = curve.snapshots.filter(\.truncated).map { snapshotStamp($0.at, offsetSeconds: displayOffset) }
                             if !truncated.isEmpty {
                                 Text("Possibly truncated: \(truncated.joined(separator: ", "))")
                                     .font(.caption).foregroundStyle(.orange)
