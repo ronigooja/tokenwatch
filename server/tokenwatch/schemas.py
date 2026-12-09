@@ -377,7 +377,6 @@ class SnapshotRowOut(Schema):
     balance_usd: float | None
     prev_balance_unit: float | None
     prev_balance_usd: float | None
-    token_balances: list | dict | None
 
 
 class SnapshotDetail(SnapshotOut):

@@ -199,7 +199,6 @@ class SnapshotRow(Base):
     balance_usd: Mapped[float | None]
     prev_balance_unit: Mapped[float | None]
     prev_balance_usd: Mapped[float | None]
-    token_balances: Mapped[list | dict | None] = mapped_column(JSON)
 
 
 class Transfer(Base):
@@ -321,7 +320,7 @@ def open_store(path: Path):
             Base.metadata.create_all(connection)
         elif version == 1:
             migrate_v1(connection)
-        elif version not in (2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13):
+        elif version not in (2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14):
             raise RuntimeError(f"Unsupported database schema version: {version}")
         if version == 2:
             connection.exec_driver_sql("ALTER TABLE jobs ADD COLUMN last_error VARCHAR")
@@ -379,7 +378,9 @@ def open_store(path: Path):
                 "SELECT sql FROM sqlite_master WHERE type='index' AND tbl_name='snapshot_rows' AND sql IS NOT NULL")]
             execute("ALTER TABLE snapshot_rows RENAME TO snapshot_rows_old")
             SnapshotRow.__table__.create(connection)
-            execute("INSERT INTO snapshot_rows SELECT * FROM snapshot_rows_old")
+            execute("INSERT INTO snapshot_rows (snapshot_id, entity_id, entity_name, entity_type, balance_unit, "
+                    "balance_usd, prev_balance_unit, prev_balance_usd) SELECT snapshot_id, entity_id, entity_name, "
+                    "entity_type, balance_unit, balance_usd, prev_balance_unit, prev_balance_usd FROM snapshot_rows_old")
             execute("DROP TABLE snapshot_rows_old")
             for index_sql in row_indexes:
                 execute(index_sql)
@@ -420,7 +421,11 @@ def open_store(path: Path):
             connection.exec_driver_sql("INSERT OR IGNORE INTO snapshot_boost_settings VALUES (1, 259200)")
             connection.exec_driver_sql("INSERT OR IGNORE INTO snapshot_boost_schedule (id, next_slot_at) VALUES (1, 0)")
             connection.exec_driver_sql("INSERT OR IGNORE INTO jobs (kind, options, interval_seconds, enabled, next_run) VALUES ('prices', '{}', 600, 0, 0)")
-        connection.execute(text("PRAGMA user_version=13"))
+        if version < 14 and "token_balances" in {
+            row[1] for row in connection.exec_driver_sql("PRAGMA table_info(snapshot_rows)")
+        }:
+            connection.exec_driver_sql("ALTER TABLE snapshot_rows DROP COLUMN token_balances")
+        connection.execute(text("PRAGMA user_version=14"))
         connection.commit()
         connection.execute(text("PRAGMA foreign_keys=ON"))
     return sessionmaker(engine, expire_on_commit=False)

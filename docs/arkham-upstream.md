@@ -26,6 +26,8 @@ All requests use GET and URL-encoded query strings. Numeric parameter types belo
 | `/intelligence/search` | Contract matching and [catalog search](architecture.md#coin-list): `CoinCatalog.match_next`, `api.search_catalog` | `query`: string (contract address or free text, including symbol) | Object with optional `tokens`: array. Missing or null `tokens` means no address match; catalog search also treats a non-array as no candidates. |
 | `/token/addresses/{pricing_id}` | Verify support: `CoinCatalog.match_next` | Path `pricing_id`: string; no query parameters | Object with nonempty chain-name string keys and opaque string values; `message` is not allowed in a successful response. An empty object is supported; its meaning as no token deployments is inferred. Empty objects are observed for native coins bitcoin, ethereum, solana, tron, avalanche-2, dogecoin, zcash, and hyperliquid. |
 
+The snapshot collector ignores `tokenBalances`; snapshot rows use the top-level balance fields.
+
 The upstream transfer window has `offset + limit` ≤ 100; upstream also supports an optional `usdGte` value filter, which the collector does not send. The upstream page sends a single balance request with `balanceMin=100000`; Tokenwatch does not page balance results. The upstream `limits` object's keys, types, and values are unobserved in code and tests.
 
 ### Search items

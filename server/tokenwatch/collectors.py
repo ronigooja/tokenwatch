@@ -58,7 +58,7 @@ def parse_balances(payload, require_totals=False):
             row = {"entity_id": entity_id, "entity_name": entity_name, "entity_type": entity_type,
                    "balance_unit": number(raw.get("balanceUnit")), "balance_usd": number(raw.get("balanceUsd")),
                    "prev_balance_unit": number(raw.get("prevBalanceUnit")),
-                   "prev_balance_usd": number(raw.get("prevBalanceUsd")), "token_balances": raw.get("tokenBalances")}
+                   "prev_balance_usd": number(raw.get("prevBalanceUsd"))}
             if require_totals and (row["balance_unit"] is None or row["balance_usd"] is None):
                 raise ValueError("missing balance totals")
             rows[entity_id] = row

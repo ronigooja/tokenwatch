@@ -7,7 +7,7 @@ from sqlalchemy import select, text
 
 from test_core import balance, core, settings  # noqa: F401
 from tokenwatch.api import create_app
-from tokenwatch.collectors import BALANCE_PATH, Collectors
+from tokenwatch.collectors import BALANCE_PATH, Collectors, parse_balances
 from tokenwatch.db import Account, Coin, CoinPrice, Exclusion, Job, Snapshot, SnapshotBoost, SnapshotBoostSchedule, SnapshotCapture, SnapshotRow, SnapshotSchedule, open_store
 from tokenwatch.scheduler import RequestGate, Scheduler
 from tokenwatch.upstream import RateLimited
@@ -16,6 +16,14 @@ from tokenwatch.upstream import RateLimited
 @pytest.fixture
 def enable_snapshot_job():
     return True
+
+
+def test_snapshot_parser_ignores_token_balances():
+    payload = balance("entity", 7)
+    payload["tokenBalances"] = [{"balanceUnit": 7, "balanceUsd": 700}]
+    row, = parse_balances([payload], require_totals=True)
+    assert row["balance_unit"] == 7 and row["balance_usd"] == 700
+    assert "token_balances" not in row
 
 
 def test_boost_extra_slot_preserves_base_rotation(core):
@@ -302,7 +310,7 @@ def test_snapshot_api_filters_and_jobs(settings):
             db.flush()
             db.add_all([
                 SnapshotRow(snapshot_id=2, entity_id="z"),
-                SnapshotRow(snapshot_id=2, entity_id="a", balance_unit=7, prev_balance_unit=3, token_balances=[]),
+                SnapshotRow(snapshot_id=2, entity_id="a", balance_unit=7, prev_balance_unit=3),
             ])
         changes = {f"change_{days}d_{kind}": None for days in (1, 3, 7) for kind in ("units", "percent")}
         changes.update(price=None, change_24h_percent=None, price_at=None, boost_until=None, boost_interval_seconds=None)
@@ -342,7 +350,7 @@ def test_snapshot_api_filters_and_jobs(settings):
         assert detail == summary and summary["interval"] == "7d"
         assert [row["entity_id"] for row in rows] == ["a", "z"]
         assert rows[0] == {"entity_id": "a", "entity_name": None, "entity_type": None, "balance_unit": 7,
-                           "balance_usd": None, "prev_balance_unit": 3, "prev_balance_usd": None, "token_balances": []}
+                           "balance_usd": None, "prev_balance_unit": 3, "prev_balance_usd": None}
         assert client.get("/snapshots/1").status_code == 404
         assert client.post("/snapshots", json={}).status_code == 405
         job, = [job for job in client.get("/jobs").json() if job["kind"] == "snapshots"]
@@ -381,6 +389,30 @@ def test_snapshot_list_orders_by_creation_time_and_pages(settings):
         assert ids(limit=2, offset=4) == []
 
 
+def test_v13_drops_token_balances_preserving_rows(settings):
+    store = open_store(settings.database)
+    with store.begin() as db:
+        db.add(Snapshot(id=9, interval="7d", automatic_pricing_id="abc", truncated=False))
+        db.flush()
+        db.add(SnapshotRow(snapshot_id=9, entity_id="entity", entity_name="Name", entity_type="exchange",
+                           balance_unit=7, balance_usd=14, prev_balance_unit=3, prev_balance_usd=6))
+        db.flush()
+        db.execute(text("ALTER TABLE snapshot_rows ADD COLUMN token_balances JSON"))
+        db.execute(text("UPDATE snapshot_rows SET token_balances = :value"), {"value": '[{"balance": 7}]'})
+        db.execute(text("PRAGMA user_version=13"))
+    store.kw["bind"].dispose()
+    for _ in range(2):
+        store = open_store(settings.database)
+        with store() as db:
+            assert db.scalar(text("PRAGMA user_version")) == 14
+            assert "token_balances" not in {r[1] for r in db.execute(text("PRAGMA table_info(snapshot_rows)"))}
+            row = db.get(SnapshotRow, (9, "entity"))
+            assert (row.entity_name, row.entity_type, row.balance_unit, row.balance_usd,
+                    row.prev_balance_unit, row.prev_balance_usd) == ("Name", "exchange", 7, 14, 3, 6)
+            assert db.execute(text("PRAGMA foreign_key_check")).all() == []
+        store.kw["bind"].dispose()
+
+
 def test_v8_migration_removes_manual_snapshots_and_seeds_once(settings):
     store = open_store(settings.database)
     with store.begin() as db:
@@ -397,7 +429,7 @@ def test_v8_migration_removes_manual_snapshots_and_seeds_once(settings):
     store.kw["bind"].dispose()
     migrated = open_store(settings.database)
     with migrated.begin() as db:
-        assert db.scalar(text("PRAGMA user_version")) == 13
+        assert db.scalar(text("PRAGMA user_version")) == 14
         assert db.get(Snapshot, 7) is None
         assert db.get(SnapshotRow, (7, "entity")) is None
         job = db.scalar(select(Job).where(Job.kind == "snapshots"))
@@ -425,7 +457,7 @@ def test_v9_migration_removes_only_manual_snapshots_and_their_rows(settings):
         db.add_all([
             SnapshotRow(snapshot_id=1, entity_id="shared"),
             SnapshotRow(snapshot_id=1, entity_id="manual"),
-            SnapshotRow(snapshot_id=2, entity_id="shared", balance_unit=10, token_balances={"AbC": 10}),
+            SnapshotRow(snapshot_id=2, entity_id="shared", balance_unit=10),
             SnapshotRow(snapshot_id=3, entity_id="shared"),
             SnapshotRow(snapshot_id=4, entity_id="shared", prev_balance_unit=10),
         ])
@@ -443,7 +475,7 @@ def test_v9_migration_removes_only_manual_snapshots_and_their_rows(settings):
     for _ in range(2):
         migrated = open_store(settings.database)
         with migrated() as db:
-            assert db.scalar(text("PRAGMA user_version")) == 13
+            assert db.scalar(text("PRAGMA user_version")) == 14
             assert db.scalar(text("PRAGMA foreign_keys")) == 1
             assert db.execute(text("PRAGMA foreign_key_check")).all() == []
             first, second = db.scalars(select(Snapshot).order_by(Snapshot.id)).all()
@@ -451,8 +483,8 @@ def test_v9_migration_removes_only_manual_snapshots_and_their_rows(settings):
                 2, "AbC", ["AbC"], captured_at, True)
             assert (second.id, second.automatic_pricing_id, second.truncated) == (4, "AbC", False)
             rows = db.scalars(select(SnapshotRow).order_by(SnapshotRow.snapshot_id)).all()
-            assert [(row.snapshot_id, row.entity_id, row.balance_unit, row.prev_balance_unit, row.token_balances)
-                    for row in rows] == [(2, "shared", 10, None, {"AbC": 10}), (4, "shared", None, 10, None)]
+            assert [(row.snapshot_id, row.entity_id, row.balance_unit, row.prev_balance_unit)
+                    for row in rows] == [(2, "shared", 10, None), (4, "shared", None, 10)]
             capture, failed = db.scalars(select(SnapshotCapture).order_by(SnapshotCapture.pricing_id)).all()
             assert (capture.pricing_id, capture.last_attempt_at, capture.last_captured_at, capture.last_symbol) == (
                 "AbC", 1000, captured_at, "ABC")
@@ -526,10 +558,10 @@ def test_v11_daily_backfill_and_reopen(settings):
             assert [(s.created_at, s.truncated, s.balance_min, s.pricing_ids) for s in snapshots[1:]] == [
                 (datetime(2026, 1, 1), True, 77, ['same']), (datetime(2026, 1, 2), False, 77, ['same'])]
             rows = db.scalars(select(SnapshotRow).order_by(SnapshotRow.snapshot_id)).all()
-            assert [(r.entity_id, r.balance_unit, r.prev_balance_unit, r.prev_balance_usd, r.token_balances) for r in rows] == [('e', 1, None, None, None), ('f', 3, None, None, None)]
+            assert [(r.entity_id, r.balance_unit, r.prev_balance_unit, r.prev_balance_usd) for r in rows] == [('e', 1, None, None), ('f', 3, None, None)]
             assert db.scalar(select(Job.interval_seconds).where(Job.kind == 'snapshots')) == 86400
             assert db.scalar(select(Job).where(Job.kind == 'daily')) is None
-            assert db.scalar(text('PRAGMA user_version')) == 13
+            assert db.scalar(text('PRAGMA user_version')) == 14
             assert not db.execute(text("SELECT name FROM sqlite_master WHERE name IN ('daily_collections','daily_entity_balances')")).all()
         store.kw['bind'].dispose()
 
@@ -562,4 +594,4 @@ def test_snapshot_curve_all_snapshots_gaps_bounds_and_auth(settings):
         assert client.get('/snapshot-curve', params={'coin_id': 'unknown'}).json() == {'coin_id': 'unknown', 'snapshots': [], 'series': {}}
         assert client.get('/snapshot-curve', params=[('coin_id', 'x')] + [('entity_id', str(i)) for i in range(101)]).status_code == 422
         detail = client.get('/snapshots/2').json()['rows'][0]
-        assert detail['prev_balance_unit'] is None and detail['prev_balance_usd'] is None and detail['token_balances'] is None
+        assert detail['prev_balance_unit'] is None and detail['prev_balance_usd'] is None and 'token_balances' not in detail

@@ -4567,22 +4567,6 @@
               }
             ],
             "title": "Prev Balance Usd"
-          },
-          "token_balances": {
-            "anyOf": [
-              {
-                "items": {},
-                "type": "array"
-              },
-              {
-                "additionalProperties": true,
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Token Balances"
           }
         },
         "additionalProperties": false,
@@ -4594,8 +4578,7 @@
           "balance_unit",
           "balance_usd",
           "prev_balance_unit",
-          "prev_balance_usd",
-          "token_balances"
+          "prev_balance_usd"
         ],
         "title": "SnapshotRowOut"
       },
