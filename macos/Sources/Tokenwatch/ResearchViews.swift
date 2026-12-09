@@ -127,6 +127,7 @@ struct SnapshotCurvesView: View {
     @State private var plot: [ChartPoint] = []
     @State private var hoverTimes: [Date] = []
     @State private var scrollX = Date()
+    @State private var visibleSeconds: TimeInterval?
     @State private var hasSnapshot = false
     @State private var loaded = false
     let initialAction: ActionState
@@ -215,10 +216,9 @@ struct SnapshotCurvesView: View {
             plot = buildPlot(result, granularity: request.granularity, utcOffsetSeconds: request.utcOffsetSeconds)
             hoverTimes = Set(plot.map(\.date)).sorted()
             hoverAt = nil
-            if let newest = hoverTimes.last {
-                let oldest = hoverTimes.first ?? newest
-                scrollX = max(oldest, newest.addingTimeInterval(-request.granularity.visibleSeconds))
-            }
+            let window = CurveWindow.make(granularity: request.granularity, times: hoverTimes, now: Date())
+            visibleSeconds = window.length
+            scrollX = window.scrollStart
         }
     }
 
@@ -314,7 +314,7 @@ struct SnapshotCurvesView: View {
                                 }
                             }
                             .chartScrollableAxes(.horizontal)
-                            .chartXVisibleDomain(length: granularity.visibleSeconds)
+                            .chartXVisibleDomain(length: visibleSeconds ?? granularity.visibleSeconds)
                             .chartScrollPosition(x: $scrollX)
                             .environment(\.timeZone, DisplayTimeZone.timeZone(offsetSeconds: displayOffset))
                             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)

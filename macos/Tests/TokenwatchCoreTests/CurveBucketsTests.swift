@@ -10,6 +10,49 @@ final class CurveBucketsTests: XCTestCase {
         XCTAssertEqual(CurveGranularity.month.visibleSeconds, 365 * 86_400)
     }
 
+    func testWindowShorterThanGranularityFillsDataSpan() {
+        let now = at("2026-12-06T00:00:00Z")
+        let oldest = at("2026-01-01T00:00:00Z")
+        let newest = at("2026-01-16T00:00:00Z")
+        let window = CurveWindow.make(granularity: .day, times: [newest, oldest], now: now)
+        let padding = 15 * 86_400 * 0.03
+        XCTAssertEqual(window.length, 15 * 86_400 + 2 * padding, accuracy: 1e-6)
+        XCTAssertEqual(window.scrollStart.timeIntervalSince(oldest), -padding, accuracy: 1e-6)
+    }
+
+    func testWindowLongerThanGranularityKeepsGranularityLength() {
+        let now = at("2026-12-06T00:00:00Z")
+        let oldest = at("2026-01-01T00:00:00Z")
+        let newest = at("2026-04-01T00:00:00Z")
+        let window = CurveWindow.make(granularity: .day, times: [oldest, newest], now: now)
+        XCTAssertEqual(window.length, 30 * 86_400, accuracy: 1e-6)
+        let padding = 90 * 86_400 * 0.03
+        XCTAssertEqual(window.scrollStart.timeIntervalSince(newest), padding - 30 * 86_400, accuracy: 1e-6)
+    }
+
+    func testSinglePointUsesMinimumSpan() {
+        let point = at("2026-01-16T00:00:00Z")
+        let day = CurveWindow.make(granularity: .day, times: [point], now: point)
+        XCTAssertEqual(day.length, 86_400 * 1.06, accuracy: 1e-6)
+        XCTAssertEqual(day.scrollStart.timeIntervalSince(point), -86_400 * 1.03, accuracy: 1e-6)
+
+        let snapshot = CurveWindow.make(granularity: .snapshot, times: [point], now: point)
+        XCTAssertEqual(snapshot.length, 3_600 * 1.06, accuracy: 1e-6)
+    }
+
+    func testIdenticalPointsUseMinimumSpan() {
+        let point = at("2026-01-16T00:00:00Z")
+        let window = CurveWindow.make(granularity: .snapshot, times: [point, point, point], now: point)
+        XCTAssertEqual(window.length, 3_600 * 1.06, accuracy: 1e-6)
+    }
+
+    func testEmptyUsesFullWindowEndingAtNow() {
+        let now = at("2026-12-06T00:00:00Z")
+        let window = CurveWindow.make(granularity: .month, times: [], now: now)
+        XCTAssertEqual(window.length, 365 * 86_400, accuracy: 1e-6)
+        XCTAssertEqual(window.scrollStart.timeIntervalSince(now), -365 * 86_400, accuracy: 1e-6)
+    }
+
     func testQueryValueOmittedForSnapshot() {
         XCTAssertNil(CurveGranularity.snapshot.queryValue)
         XCTAssertEqual(CurveGranularity.day.queryValue, "day")

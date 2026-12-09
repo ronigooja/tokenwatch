@@ -21,6 +21,28 @@ public enum CurveGranularity: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
+/// Visible window of the curve chart for the plotted points.
+public struct CurveWindow: Equatable {
+    /// Visible x length in seconds: the granularity window, or the data span plus padding when the data is shorter.
+    public let length: TimeInterval
+    /// Initial visible start, placing the newest point (plus padding) at the right edge.
+    public let scrollStart: Date
+
+    /// `times` are all plotted point times. Empty input yields the full granularity window ending at `now`.
+    public static func make(granularity: CurveGranularity, times: [Date], now: Date) -> CurveWindow {
+        let window = granularity.visibleSeconds
+        guard let oldest = times.min(), let newest = times.max() else {
+            return CurveWindow(length: window, scrollStart: now.addingTimeInterval(-window))
+        }
+        let minimumSpan: TimeInterval = granularity == .snapshot ? 3_600 : 86_400
+        let span = max(newest.timeIntervalSince(oldest), minimumSpan)
+        let padding = span * 0.03
+        let length = min(window, span + 2 * padding)
+        let upper = newest.addingTimeInterval(padding)
+        return CurveWindow(length: length, scrollStart: upper.addingTimeInterval(-length))
+    }
+}
+
 /// Request parameters derived from the clock.
 public enum CurveQuery {
     /// UTC calendar date (`YYYY-MM-DD`) 90 days before `now`, sent as `start` for Snapshot granularity.
