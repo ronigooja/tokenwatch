@@ -58,6 +58,26 @@ private final class StubProtocol: URLProtocol {
                 {"coin_id":"ABC","snapshots":[{"at":"2026-01-02T00:00:00Z","truncated":true},{"at":"2026-01-02T12:30:00.500Z","truncated":false},{"at":"2026-01-04T08:00:00Z","truncated":false}],"series":{
                 "owner_a":[{"at":"2026-01-02T00:00:00Z","entity_id":"owner_a","entity_name":null,"balance_unit":5},{"at":"2026-01-04T08:00:00Z","entity_id":"owner_a","entity_name":null,"balance_unit":7}],"owner+b":[]}}
                 """ : #"{"detail":"Invalid curve request"}"#
+        case ("GET", "/fixture/transfers/count") where authorized:
+            let filtered = Set(query) == [.init(name: "coin_id", value: fixtureCoinID), .init(name: "entity", value: "A+B & C")]
+            let valid = filtered || query.isEmpty
+            status = valid ? 200 : 422
+            body = valid ? #"{"count":12345}"# : #"{"detail":"Invalid transfer count filter"}"#
+        case ("POST", "/fixture/transfers/delete") where authorized:
+            let payload = bodyObject()
+            let expected = payload?["expected_count"] as? Int
+            let filtered = keys(payload) == ["coin_id", "start", "entity", "expected_count"] &&
+                payload?["coin_id"] as? String == fixtureCoinID && payload?["start"] as? String == "1970-01-01T00:00:01.000Z" &&
+                payload?["entity"] as? String == "A+B & C" && expected == 12345
+            let everything = keys(payload) == ["expected_count", "all"] && payload?["all"] as? Bool == true && expected == 12345
+            if expected == 999 {
+                status = 409
+                body = #"{"detail":"Transfer count changed"}"#
+            } else {
+                let valid = request.value(forHTTPHeaderField: "Content-Type") == "application/json" && (filtered || everything)
+                status = valid ? 200 : 422
+                body = valid ? #"{"deleted":12345}"# : #"{"detail":"Invalid transfer delete"}"#
+            }
         case ("POST", "/fixture/events/delete"):
             let payload = bodyObject()
             let valid = authorized && request.value(forHTTPHeaderField: "Content-Type") == "application/json" &&
@@ -336,6 +356,39 @@ final class APIClientTests: XCTestCase {
         XCTAssertTrue(row.gap)
         XCTAssertNil(row.txhash)
         XCTAssertEqual(WireDate.timestamp(try XCTUnwrap(filter.start)), "1970-01-01T00:00:01.000Z")
+    }
+
+    func testTransferCountIgnoresPaging() async throws {
+        let api = try client()
+        var filter = TransferFilter()
+        filter.coinId = fixtureCoinID; filter.entity = "A+B & C"
+        filter.page = Page(limit: 2, offset: 100)
+        let filtered = try await api.transferCount(filter)
+        XCTAssertEqual(filtered, 12345)
+        let unfiltered = try await api.transferCount()
+        XCTAssertEqual(unfiltered, 12345)
+    }
+
+    func testTransferDeleteBodyCarriesFiltersAndExpectedCount() async throws {
+        let api = try client()
+        var filter = TransferFilter()
+        filter.coinId = fixtureCoinID; filter.start = Date(timeIntervalSince1970: 1); filter.entity = "A+B & C"
+        filter.page = Page(limit: 2, offset: 100)
+        let deleted = try await api.deleteTransfers(filter, expectedCount: 12345)
+        XCTAssertEqual(deleted, 12345)
+        do {
+            _ = try await api.deleteTransfers(filter, expectedCount: 999)
+            XCTFail("Expected a 409")
+        } catch APIError.http(let status, let detail) {
+            XCTAssertEqual(status, 409)
+            XCTAssertEqual(detail, "Transfer count changed")
+        }
+    }
+
+    func testTransferDeleteWithoutFiltersSendsAllFlag() async throws {
+        let api = try client()
+        let deleted = try await api.deleteTransfers(TransferFilter(), expectedCount: 12345)
+        XCTAssertEqual(deleted, 12345)
     }
 
     func testEventFiltersAndReadWrite() async throws {

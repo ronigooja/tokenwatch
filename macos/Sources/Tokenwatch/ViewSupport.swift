@@ -181,7 +181,6 @@ struct Pager: View {
             Button("Previous") { change(max(0, page.offset - page.limit)) }.disabled(page.offset == 0 || busy)
             Text("Page \(page.offset / page.limit + 1)").monospacedDigit()
             Button("Next") { change(page.offset + page.limit) }.disabled(count < page.limit || busy)
-            Spacer()
         }.frame(minHeight: Metrics.rowHeight)
     }
 }
