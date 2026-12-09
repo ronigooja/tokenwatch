@@ -15,7 +15,7 @@ class Settings(BaseModel):
     binance_proxy_url: SecretStr | None = None
     upstream_factory: str = ""
     browser_config: Path = Path("browser.local.toml")
-    request_interval: float = Field(default=30, gt=0)
+    request_interval: float = Field(default=10, gt=0)
     request_jitter: float = Field(default=10, ge=0)
     backoff_initial: float = Field(default=60, gt=0)
     backoff_max: float = Field(default=3600, gt=0)
