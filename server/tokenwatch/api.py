@@ -8,14 +8,14 @@ from contextlib import asynccontextmanager, suppress
 from datetime import date, datetime, timedelta, timezone
 from dataclasses import replace
 from importlib import import_module
-from typing import Annotated
+from typing import Annotated, Literal
 from zoneinfo import ZoneInfo
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response, WebSocket
 from fastapi.responses import JSONResponse
 from fastapi.exceptions import RequestValidationError
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from sqlalchemy import delete, func, or_, select, text
+from sqlalchemy import Integer, delete, func, or_, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -709,18 +709,48 @@ def create_app(settings=None, upstream=None, *, catalog_transport=None, run_sche
 
     @app.get("/snapshot-curve", response_model=s.BalanceCurve, dependencies=auth)
     def snapshot_curve(coin_id: str, db: DB, entity_id: Annotated[list[str] | None, Query(min_length=1, max_length=100)] = None,
-                       start: date | None = None, end: date | None = None):
+                       start: date | None = None, end: date | None = None,
+                       granularity: Literal["snapshot", "day", "week", "month"] = "snapshot",
+                       utc_offset_seconds: Annotated[int, Query(ge=-43200, le=50400)] = 0):
         day = func.date(Snapshot.created_at)
         chosen = add_bounds(select(Snapshot.id.label("id"), Snapshot.created_at.label("at"),
             Snapshot.truncated.label("truncated")).where(Snapshot.automatic_pricing_id == coin_id), day,
             start.isoformat() if start else None, end.isoformat() if end else None).subquery()
-        snapshots = db.execute(select(chosen.c.at, chosen.c.truncated).order_by(chosen.c.at, chosen.c.id)).mappings().all()
         series = {entity: [] for entity in entity_id or []}
-        query = select(chosen.c.at, SnapshotRow.entity_id, SnapshotRow.entity_name, SnapshotRow.balance_unit).join(
-            SnapshotRow, SnapshotRow.snapshot_id == chosen.c.id)
-        if entity_id is not None:
-            query = query.where(SnapshotRow.entity_id.in_(entity_id))
-        rows = db.execute(query.order_by(chosen.c.at, chosen.c.id)).mappings()
+        if granularity == "snapshot":
+            snapshots = db.execute(select(chosen.c.at, chosen.c.truncated).order_by(chosen.c.at, chosen.c.id)).mappings().all()
+            query = select(chosen.c.at, SnapshotRow.entity_id, SnapshotRow.entity_name, SnapshotRow.balance_unit).join(
+                SnapshotRow, SnapshotRow.snapshot_id == chosen.c.id)
+            if entity_id is not None:
+                query = query.where(SnapshotRow.entity_id.in_(entity_id))
+            rows = db.execute(query.order_by(chosen.c.at, chosen.c.id)).mappings()
+        else:
+            shifted = func.datetime(chosen.c.at, f"{utc_offset_seconds:+d} seconds")
+            if granularity == "day":
+                bucket = func.date(shifted)
+            elif granularity == "week":
+                weekday = (func.cast(func.strftime("%w", shifted), Integer) + 6) % 7
+                bucket = func.date(shifted, func.printf("-%d days", weekday))
+            else:
+                bucket = func.strftime("%Y-%m", shifted)
+            grouped = select(chosen, bucket.label("bucket")).subquery()
+            ranked_snapshots = select(grouped.c.at, grouped.c.id,
+                func.max(func.cast(grouped.c.truncated, Integer)).over(partition_by=grouped.c.bucket).label("truncated"),
+                func.row_number().over(partition_by=grouped.c.bucket,
+                    order_by=(grouped.c.at.desc(), grouped.c.id.desc())).label("rank")).subquery()
+            snapshots = db.execute(select(ranked_snapshots.c.at, ranked_snapshots.c.truncated).where(
+                ranked_snapshots.c.rank == 1).order_by(ranked_snapshots.c.at, ranked_snapshots.c.id)).mappings().all()
+            query = select(grouped.c.at, grouped.c.id, SnapshotRow.entity_id, SnapshotRow.entity_name,
+                SnapshotRow.balance_unit, func.row_number().over(
+                    partition_by=(grouped.c.bucket, SnapshotRow.entity_id),
+                    order_by=(grouped.c.at.desc(), grouped.c.id.desc())).label("rank")).join(
+                        SnapshotRow, SnapshotRow.snapshot_id == grouped.c.id)
+            if entity_id is not None:
+                query = query.where(SnapshotRow.entity_id.in_(entity_id))
+            ranked_rows = query.subquery()
+            rows = db.execute(select(ranked_rows.c.at, ranked_rows.c.entity_id, ranked_rows.c.entity_name,
+                ranked_rows.c.balance_unit).where(ranked_rows.c.rank == 1).order_by(
+                    ranked_rows.c.at, ranked_rows.c.id)).mappings()
         for row in rows:
             series.setdefault(row.entity_id, []).append(row)
         return {"coin_id": coin_id, "snapshots": snapshots, "series": series}
@@ -752,13 +782,17 @@ def create_app(settings=None, upstream=None, *, catalog_transport=None, run_sche
                         boost_interval_seconds=boost.interval_seconds if boost else None)
         # Rank snapshots once, then fetch only the four relevant daily snapshots in bulk.
         rows = db.execute(text("""
-            WITH ranked AS (
-              SELECT id, automatic_pricing_id AS coin_id, date(created_at) AS day,
-                row_number() OVER (PARTITION BY automatic_pricing_id, date(created_at)
-                  ORDER BY created_at DESC, id DESC) AS rank
-              FROM snapshots WHERE automatic_pricing_id IS NOT NULL
-            ), daily AS (SELECT id, coin_id, day FROM ranked WHERE rank = 1),
-            newest AS (SELECT coin_id, max(day) AS day FROM daily GROUP BY coin_id)
+            WITH newest AS (
+              SELECT automatic_pricing_id AS coin_id, date(max(created_at)) AS day
+              FROM snapshots WHERE automatic_pricing_id IS NOT NULL GROUP BY automatic_pricing_id
+            ), ranked AS (
+              SELECT s.id, s.automatic_pricing_id AS coin_id, date(s.created_at) AS day,
+                row_number() OVER (PARTITION BY s.automatic_pricing_id, date(s.created_at)
+                  ORDER BY s.created_at DESC, s.id DESC) AS rank
+              FROM newest n JOIN snapshots s ON s.automatic_pricing_id = n.coin_id
+              WHERE date(s.created_at) IN (n.day, date(n.day, '-1 day'),
+                                            date(n.day, '-3 days'), date(n.day, '-7 days'))
+            ), daily AS (SELECT id, coin_id, day FROM ranked WHERE rank = 1)
             SELECT daily.coin_id, daily.day, newest.day AS newest_day, r.entity_id, r.balance_unit
             FROM daily JOIN newest ON newest.coin_id = daily.coin_id
             LEFT JOIN snapshot_rows r ON r.snapshot_id = daily.id

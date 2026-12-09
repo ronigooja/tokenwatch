@@ -350,7 +350,14 @@ class Scheduler:
     def prune(self):
         with self.store.begin() as db:
             db.execute(delete(Transfer).where(Transfer.time < now() - timedelta(days=self.settings.transfer_retention_days)))
-            db.execute(delete(Snapshot).where(Snapshot.created_at < now() - timedelta(days=self.settings.snapshot_retention_days)))
+        cutoff = now() - timedelta(days=self.settings.snapshot_retention_days)
+        while True:
+            with self.store.begin() as db:
+                ids = select(Snapshot.id).where(Snapshot.created_at < cutoff).order_by(
+                    Snapshot.created_at, Snapshot.id).limit(2000)
+                deleted = db.execute(delete(Snapshot).where(Snapshot.id.in_(ids))).rowcount
+            if not deleted:
+                break
 
     async def run(self):
         cleanup = 0.0

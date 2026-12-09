@@ -136,6 +136,7 @@ class Snapshot(Base):
     truncated: Mapped[bool]
     automatic_pricing_id: Mapped[str | None]
     __table_args__ = (Index("ix_snapshots_automatic_pricing_id", "automatic_pricing_id", "id"),
+                      Index("ix_snapshots_created_at", "created_at"),
                       {"sqlite_autoincrement": True})
 
 
@@ -320,7 +321,7 @@ def open_store(path: Path):
             Base.metadata.create_all(connection)
         elif version == 1:
             migrate_v1(connection)
-        elif version not in (2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14):
+        elif version not in (2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15):
             raise RuntimeError(f"Unsupported database schema version: {version}")
         if version == 2:
             connection.exec_driver_sql("ALTER TABLE jobs ADD COLUMN last_error VARCHAR")
@@ -425,7 +426,9 @@ def open_store(path: Path):
             row[1] for row in connection.exec_driver_sql("PRAGMA table_info(snapshot_rows)")
         }:
             connection.exec_driver_sql("ALTER TABLE snapshot_rows DROP COLUMN token_balances")
-        connection.execute(text("PRAGMA user_version=14"))
+        if version < 15:
+            connection.exec_driver_sql("CREATE INDEX IF NOT EXISTS ix_snapshots_created_at ON snapshots (created_at)")
+        connection.execute(text("PRAGMA user_version=15"))
         connection.commit()
         connection.execute(text("PRAGMA foreign_keys=ON"))
     return sessionmaker(engine, expire_on_commit=False)

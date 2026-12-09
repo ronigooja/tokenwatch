@@ -2534,6 +2534,34 @@
               ],
               "title": "End"
             }
+          },
+          {
+            "name": "granularity",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "snapshot",
+                "day",
+                "week",
+                "month"
+              ],
+              "type": "string",
+              "default": "snapshot",
+              "title": "Granularity"
+            }
+          },
+          {
+            "name": "utc_offset_seconds",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 50400,
+              "minimum": -43200,
+              "default": 0,
+              "title": "Utc Offset Seconds"
+            }
           }
         ],
         "responses": {

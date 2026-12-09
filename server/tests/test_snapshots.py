@@ -404,7 +404,7 @@ def test_v13_drops_token_balances_preserving_rows(settings):
     for _ in range(2):
         store = open_store(settings.database)
         with store() as db:
-            assert db.scalar(text("PRAGMA user_version")) == 14
+            assert db.scalar(text("PRAGMA user_version")) == 15
             assert "token_balances" not in {r[1] for r in db.execute(text("PRAGMA table_info(snapshot_rows)"))}
             row = db.get(SnapshotRow, (9, "entity"))
             assert (row.entity_name, row.entity_type, row.balance_unit, row.balance_usd,
@@ -429,7 +429,7 @@ def test_v8_migration_removes_manual_snapshots_and_seeds_once(settings):
     store.kw["bind"].dispose()
     migrated = open_store(settings.database)
     with migrated.begin() as db:
-        assert db.scalar(text("PRAGMA user_version")) == 14
+        assert db.scalar(text("PRAGMA user_version")) == 15
         assert db.get(Snapshot, 7) is None
         assert db.get(SnapshotRow, (7, "entity")) is None
         job = db.scalar(select(Job).where(Job.kind == "snapshots"))
@@ -475,7 +475,7 @@ def test_v9_migration_removes_only_manual_snapshots_and_their_rows(settings):
     for _ in range(2):
         migrated = open_store(settings.database)
         with migrated() as db:
-            assert db.scalar(text("PRAGMA user_version")) == 14
+            assert db.scalar(text("PRAGMA user_version")) == 15
             assert db.scalar(text("PRAGMA foreign_keys")) == 1
             assert db.execute(text("PRAGMA foreign_key_check")).all() == []
             first, second = db.scalars(select(Snapshot).order_by(Snapshot.id)).all()
@@ -561,7 +561,7 @@ def test_v11_daily_backfill_and_reopen(settings):
             assert [(r.entity_id, r.balance_unit, r.prev_balance_unit, r.prev_balance_usd) for r in rows] == [('e', 1, None, None), ('f', 3, None, None)]
             assert db.scalar(select(Job.interval_seconds).where(Job.kind == 'snapshots')) == 86400
             assert db.scalar(select(Job).where(Job.kind == 'daily')) is None
-            assert db.scalar(text('PRAGMA user_version')) == 14
+            assert db.scalar(text('PRAGMA user_version')) == 15
             assert not db.execute(text("SELECT name FROM sqlite_master WHERE name IN ('daily_collections','daily_entity_balances')")).all()
         store.kw['bind'].dispose()
 
@@ -595,3 +595,64 @@ def test_snapshot_curve_all_snapshots_gaps_bounds_and_auth(settings):
         assert client.get('/snapshot-curve', params=[('coin_id', 'x')] + [('entity_id', str(i)) for i in range(101)]).status_code == 422
         detail = client.get('/snapshots/2').json()['rows'][0]
         assert detail['prev_balance_unit'] is None and detail['prev_balance_usd'] is None and 'token_balances' not in detail
+
+
+def test_v14_snapshot_index_migration_and_batched_retention(core, settings):
+    store, _, _, gate, _ = core
+    with store.begin() as db:
+        db.execute(text('DROP INDEX ix_snapshots_created_at'))
+        db.execute(text('PRAGMA user_version=14'))
+        for i in range(2001):
+            db.add(Snapshot(id=i + 1, created_at=datetime(2000, 1, 1), interval='7d',
+                            automatic_pricing_id='abc', truncated=False))
+        db.add(Snapshot(id=3000, created_at=datetime(2100, 1, 1), interval='7d',
+                        automatic_pricing_id='abc', truncated=False))
+        db.flush()
+        db.add_all([SnapshotRow(snapshot_id=1, entity_id='old'), SnapshotRow(snapshot_id=3000, entity_id='new')])
+    store.kw['bind'].dispose()
+    store = open_store(settings.database)
+    with store() as db:
+        assert db.scalar(text('PRAGMA user_version')) == 15
+        assert 'ix_snapshots_created_at' in {r[1] for r in db.execute(text('PRAGMA index_list(snapshots)'))}
+    Scheduler(store, settings, {}, gate=gate).prune()
+    with store() as db:
+        assert db.scalars(select(Snapshot.id)).all() == [3000]
+        assert db.get(SnapshotRow, (1, 'old')) is None
+        assert db.get(SnapshotRow, (3000, 'new')) is not None
+    store.kw['bind'].dispose()
+
+
+def test_snapshot_curve_calendar_buckets(settings):
+    app = create_app(settings, run_scheduler=False)
+    with TestClient(app, headers={'Authorization': 'Bearer test-token'}) as client:
+        with app.state.store.begin() as db:
+            times = [datetime(2026, 1, 31, 22), datetime(2026, 1, 31, 23, 30),
+                     datetime(2026, 2, 1, 23), datetime(2026, 2, 2, 1)]
+            for i, at in enumerate(times, 1):
+                db.add(Snapshot(id=i, created_at=at, interval='7d', automatic_pricing_id='x', truncated=i == 2))
+            db.flush()
+            db.add_all([SnapshotRow(snapshot_id=1, entity_id='a', balance_unit=1),
+                        SnapshotRow(snapshot_id=2, entity_id='b', balance_unit=2),
+                        SnapshotRow(snapshot_id=3, entity_id='a', balance_unit=3),
+                        SnapshotRow(snapshot_id=4, entity_id='a', balance_unit=4)])
+        def curve(granularity, **params):
+            response = client.get('/snapshot-curve', params={'coin_id': 'x', 'granularity': granularity,
+                                                           'utc_offset_seconds': 3600, **params})
+            assert response.status_code == 200
+            return response.json()
+        day = curve('day')
+        assert [s['at'] for s in day['snapshots']] == ['2026-01-31T22:00:00Z', '2026-01-31T23:30:00Z', '2026-02-02T01:00:00Z']
+        assert [s['truncated'] for s in day['snapshots']] == [False, True, False]
+        assert [p['balance_unit'] for p in day['series']['a']] == [1, 4]
+        assert [p['balance_unit'] for p in day['series']['b']] == [2]
+        week = curve('week')
+        assert [s['at'] for s in week['snapshots']] == ['2026-01-31T23:30:00Z', '2026-02-02T01:00:00Z']
+        assert [s['truncated'] for s in week['snapshots']] == [True, False]
+        assert [p['balance_unit'] for p in week['series']['a']] == [1, 4]
+        month = curve('month')
+        assert [s['at'] for s in month['snapshots']] == ['2026-01-31T22:00:00Z', '2026-02-02T01:00:00Z']
+        assert [s['truncated'] for s in month['snapshots']] == [False, True]
+        assert [p['balance_unit'] for p in month['series']['a']] == [1, 4]
+        assert len(curve('month', end='2026-01-31')['snapshots']) == 2
+        for params in ({'granularity': 'year'}, {'utc_offset_seconds': -43201}, {'utc_offset_seconds': 50401}):
+            assert client.get('/snapshot-curve', params={'coin_id': 'x', **params}).status_code == 422
