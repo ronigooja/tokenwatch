@@ -9,7 +9,7 @@ from .collectors import snapshot_coins
 from .db import Coin, CoinPrice, Exclusion, SnapshotBoost, SnapshotBoostSettings, SnapshotBoostTier
 
 
-SPOT_PRICES_URL = "https://api.binance.com/api/v3/ticker/24hr"
+SPOT_PRICES_URL = "https://data-api.binance.vision/api/v3/ticker/24hr"
 
 
 def numeric(value):
@@ -56,9 +56,7 @@ class Prices:
         self.store, self.settings, self.transport, self.clock = store, settings, transport, clock
 
     async def refresh(self, job):
-        proxy = getattr(self.settings, "binance_proxy_url", None)
-        async with httpx.AsyncClient(timeout=20, transport=self.transport,
-                                     proxy=proxy.get_secret_value() if proxy else None) as client:
+        async with httpx.AsyncClient(timeout=20, transport=self.transport) as client:
             spot = await client.get(SPOT_PRICES_URL)
             spot.raise_for_status()
             alpha = await client.get(ALPHA_URL)
