@@ -63,6 +63,11 @@ private struct HoverCard: View {
     }
 }
 
+private struct LegendHeightKey: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
+}
+
 private struct CurveLegendItem: View {
     let name: String
     let color: Color
@@ -126,6 +131,7 @@ struct SnapshotCurvesView: View {
     private static let outlierRatio = 10.0
     /// Height cap for the legend, about three rows; longer legends scroll.
     private static let legendMaxHeight: CGFloat = 84
+    @State private var legendHeight: CGFloat = 0
     @State private var hidden: Set<String> = []
     @State private var autoHidden: Set<String> = []
     @State private var curve: SnapshotCurve?
@@ -260,10 +266,15 @@ struct SnapshotCurvesView: View {
                                             if hidden.contains(id) { hidden.remove(id) } else { hidden.insert(id) }
                                         }
                                     }
-                                }.frame(maxWidth: .infinity, alignment: .leading)
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .background(GeometryReader { proxy in
+                                    Color.clear.preference(key: LegendHeightKey.self, value: proxy.size.height)
+                                })
                             }
-                            .fixedSize(horizontal: false, vertical: true)
-                            .frame(maxWidth: .infinity, maxHeight: Self.legendMaxHeight, alignment: .topLeading)
+                            .onPreferenceChange(LegendHeightKey.self) { legendHeight = $0 }
+                            .frame(maxWidth: .infinity, alignment: .topLeading)
+                            .frame(height: min(legendHeight, Self.legendMaxHeight))
                             let hiddenOutliers = autoHidden.intersection(hidden).count
                             if hiddenOutliers > 0 {
                                 HStack(spacing: 6) {
