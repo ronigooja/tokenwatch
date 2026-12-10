@@ -67,9 +67,7 @@ private struct CurveLegendItem: View {
     let name: String
     let color: Color
     let visible: Bool
-    let showsTip: Bool
     let toggle: () -> Void
-    let dismissTip: () -> Void
     @State private var hovering = false
 
     var body: some View {
@@ -85,12 +83,6 @@ private struct CurveLegendItem: View {
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
         .accessibilityLabel("\(name), \(visible ? "shown" : "hidden")")
-        .popover(isPresented: Binding(get: { showsTip }, set: { if !$0 { dismissTip() } }), arrowEdge: .top) {
-            Text("Hidden: values far above the other entities. Click to show.")
-                .font(.caption)
-                .padding(Metrics.gap)
-                .frame(maxWidth: 240, alignment: .leading)
-        }
     }
 }
 
@@ -132,10 +124,10 @@ struct SnapshotCurvesView: View {
     @Binding var granularity: CurveGranularity
     /// Entities more than this many times the next-largest maximum start hidden.
     private static let outlierRatio = 10.0
+    /// Height cap for the legend, about three rows; longer legends scroll.
+    private static let legendMaxHeight: CGFloat = 84
     @State private var hidden: Set<String> = []
     @State private var autoHidden: Set<String> = []
-    @State private var tipIds: Set<String> = []
-    @State private var tipTask: Task<Void, Never>?
     @State private var curve: SnapshotCurve?
     @State private var plot: [ChartPoint] = []
     @State private var hoverTimes: [Date] = []
@@ -231,12 +223,6 @@ struct SnapshotCurvesView: View {
             }
             autoHidden = CurveOutliers.hiddenIds(maxByEntity: maxByEntity, ratio: Self.outlierRatio)
             hidden = autoHidden.union(legendOrder(result.series).dropFirst(10))
-            tipTask?.cancel()
-            tipIds = autoHidden
-            tipTask = Task {
-                do { try await Task.sleep(for: .seconds(4)) } catch { return }
-                tipIds = []
-            }
             curve = result
             plot = points
             hoverTimes = Set(plot.map(\.date)).sorted()
@@ -267,17 +253,25 @@ struct SnapshotCurvesView: View {
                             let ids = legendOrder(curve.series)
                             let names = curve.series.compactMapValues { $0.compactMap(\.entityName).first }
                             let range = ids.indices.map { colors[$0 % colors.count] }
-                            LegendFlow {
-                                ForEach(Array(ids.enumerated()), id: \.element) { index, id in
-                                    CurveLegendItem(name: names[id] ?? id, color: range[index], visible: !hidden.contains(id),
-                                                    showsTip: tipIds.contains(id)) {
-                                        if hidden.contains(id) { hidden.remove(id) } else { hidden.insert(id) }
-                                        tipIds.remove(id)
-                                    } dismissTip: {
-                                        tipIds.remove(id)
+                            ScrollView(.vertical) {
+                                LegendFlow {
+                                    ForEach(Array(ids.enumerated()), id: \.element) { index, id in
+                                        CurveLegendItem(name: names[id] ?? id, color: range[index], visible: !hidden.contains(id)) {
+                                            if hidden.contains(id) { hidden.remove(id) } else { hidden.insert(id) }
+                                        }
                                     }
+                                }.frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, maxHeight: Self.legendMaxHeight, alignment: .topLeading)
+                            let hiddenOutliers = autoHidden.intersection(hidden).count
+                            if hiddenOutliers > 0 {
+                                HStack(spacing: 6) {
+                                    Text("\(hiddenOutliers) hidden: values far above the others.")
+                                    Button("Show") { hidden.subtract(autoHidden) }.buttonStyle(.plain)
                                 }
-                            }.frame(maxWidth: .infinity, alignment: .leading).fixedSize(horizontal: false, vertical: true)
+                                .font(.caption).foregroundStyle(.secondary)
+                            }
                             if ids.allSatisfy({ hidden.contains($0) }) {
                                 Text("No entities shown.").foregroundStyle(.secondary)
                             }
