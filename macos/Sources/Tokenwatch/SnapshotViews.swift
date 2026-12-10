@@ -35,6 +35,13 @@ struct SnapshotsView: View {
             }, trailing: {
                 RefreshButton(action: selectedCoin == nil ? indexAction : (initialAction.busy ? initialAction : curveAction)) { refreshCount += 1 }
             })
+            .overlay {
+                if selectedCoin != nil {
+                    Picker("Granularity", selection: $granularity) {
+                        ForEach(CurveGranularity.allCases) { item in Text(item.title).tag(item) }
+                    }.pickerStyle(.segmented).labelsHidden().fixedSize()
+                }
+            }
             if let coin = selectedCoin {
                 SnapshotCurvesView(client: client, coin: coin, granularity: $granularity, initialAction: initialAction, curveAction: $curveAction)
                     .id("\(coin.id)-\(refreshCount)")

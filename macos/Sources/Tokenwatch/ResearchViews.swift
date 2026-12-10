@@ -91,7 +91,7 @@ private struct CurveLegendItem: View {
     }
 }
 
-private extension CurveGranularity {
+extension CurveGranularity {
     var title: String {
         switch self {
         case .snapshot: "Snapshot"
@@ -248,17 +248,20 @@ struct SnapshotCurvesView: View {
                 VStack(alignment: .leading, spacing: Metrics.gap) {
                     SnapshotStatusLine(action: curveAction, showsProgress: false)
                     if let curve {
-                        ToolbarRow(leading: {
-                            Picker("Granularity", selection: $granularity) {
-                                ForEach(CurveGranularity.allCases) { item in Text(item.title).tag(item) }
-                            }.pickerStyle(.segmented).labelsHidden().fixedSize()
-                        }, trailing: { EmptyView() })
                         if plot.isEmpty && !curveAction.busy {
                             Text("No data in range.").foregroundStyle(.secondary)
                         } else {
                             let ids = legendOrder(curve.series)
                             let names = curve.series.compactMapValues { $0.compactMap(\.entityName).first }
                             let range = ids.indices.map { colors[$0 % colors.count] }
+                            let hiddenIds = hidden.intersection(ids)
+                            let hiddenOutliers = autoHidden.intersection(hiddenIds).count
+                            if !hiddenIds.isEmpty {
+                                Text(hiddenOutliers > 0
+                                     ? "\(hiddenIds.count) hidden: \(hiddenOutliers) far above the others, \(hiddenIds.count - hiddenOutliers) others"
+                                     : "\(hiddenIds.count) hidden")
+                                .font(.caption).foregroundStyle(.secondary)
+                            }
                             ScrollView(.vertical) {
                                 LegendFlow {
                                     ForEach(Array(ids.enumerated()), id: \.element) { index, id in
@@ -275,14 +278,6 @@ struct SnapshotCurvesView: View {
                             .onPreferenceChange(LegendHeightKey.self) { legendHeight = $0 }
                             .frame(maxWidth: .infinity, alignment: .topLeading)
                             .frame(height: min(legendHeight, Self.legendMaxHeight))
-                            let hiddenIds = hidden.intersection(ids)
-                            let hiddenOutliers = autoHidden.intersection(hiddenIds).count
-                            if !hiddenIds.isEmpty {
-                                Text(hiddenOutliers > 0
-                                     ? "\(hiddenIds.count) hidden: \(hiddenOutliers) far above the others, \(hiddenIds.count - hiddenOutliers) others"
-                                     : "\(hiddenIds.count) hidden")
-                                .font(.caption).foregroundStyle(.secondary)
-                            }
                             if ids.allSatisfy({ hidden.contains($0) }) {
                                 Text("No entities shown.").foregroundStyle(.secondary)
                             }
