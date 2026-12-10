@@ -67,7 +67,9 @@ private struct CurveLegendItem: View {
     let name: String
     let color: Color
     let visible: Bool
+    let showsTip: Bool
     let toggle: () -> Void
+    let dismissTip: () -> Void
     @State private var hovering = false
 
     var body: some View {
@@ -83,6 +85,12 @@ private struct CurveLegendItem: View {
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
         .accessibilityLabel("\(name), \(visible ? "shown" : "hidden")")
+        .popover(isPresented: Binding(get: { showsTip }, set: { if !$0 { dismissTip() } }), arrowEdge: .top) {
+            Text("Hidden: values far above the other entities. Click to show.")
+                .font(.caption)
+                .padding(Metrics.gap)
+                .frame(maxWidth: 240, alignment: .leading)
+        }
     }
 }
 
@@ -122,7 +130,12 @@ struct SnapshotCurvesView: View {
     let client: APIClient
     let coin: SnapshotCoin
     @Binding var granularity: CurveGranularity
+    /// Entities more than this many times the next-largest maximum start hidden.
+    private static let outlierRatio = 10.0
     @State private var hidden: Set<String> = []
+    @State private var autoHidden: Set<String> = []
+    @State private var tipIds: Set<String> = []
+    @State private var tipTask: Task<Void, Never>?
     @State private var curve: SnapshotCurve?
     @State private var plot: [ChartPoint] = []
     @State private var hoverTimes: [Date] = []
@@ -211,9 +224,21 @@ struct SnapshotCurvesView: View {
             let result = try await client.snapshotCurve(coinID: coin.id, start: start, granularity: request.granularity,
                                                         utcOffsetSeconds: request.utcOffsetSeconds)
             try Task.checkCancellation()
-            hidden = Set(legendOrder(result.series).dropFirst(10))
+            let points = buildPlot(result, granularity: request.granularity, utcOffsetSeconds: request.utcOffsetSeconds)
+            var maxByEntity: [String: Double] = [:]
+            for point in points {
+                maxByEntity[point.entityId] = max(maxByEntity[point.entityId] ?? 0, point.value)
+            }
+            autoHidden = CurveOutliers.hiddenIds(maxByEntity: maxByEntity, ratio: Self.outlierRatio)
+            hidden = autoHidden
+            tipTask?.cancel()
+            tipIds = autoHidden
+            tipTask = Task {
+                do { try await Task.sleep(for: .seconds(4)) } catch { return }
+                tipIds = []
+            }
             curve = result
-            plot = buildPlot(result, granularity: request.granularity, utcOffsetSeconds: request.utcOffsetSeconds)
+            plot = points
             hoverTimes = Set(plot.map(\.date)).sorted()
             hoverAt = nil
             let window = CurveWindow.make(granularity: request.granularity, times: hoverTimes, now: Date())
@@ -244,8 +269,12 @@ struct SnapshotCurvesView: View {
                             let range = ids.indices.map { colors[$0 % colors.count] }
                             LegendFlow {
                                 ForEach(Array(ids.enumerated()), id: \.element) { index, id in
-                                    CurveLegendItem(name: names[id] ?? id, color: range[index], visible: !hidden.contains(id)) {
+                                    CurveLegendItem(name: names[id] ?? id, color: range[index], visible: !hidden.contains(id),
+                                                    showsTip: tipIds.contains(id)) {
                                         if hidden.contains(id) { hidden.remove(id) } else { hidden.insert(id) }
+                                        tipIds.remove(id)
+                                    } dismissTip: {
+                                        tipIds.remove(id)
                                     }
                                 }
                             }.frame(maxWidth: .infinity, alignment: .leading).fixedSize(horizontal: false, vertical: true)
