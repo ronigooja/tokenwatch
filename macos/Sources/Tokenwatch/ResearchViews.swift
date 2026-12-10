@@ -275,11 +275,16 @@ struct SnapshotCurvesView: View {
                             .onPreferenceChange(LegendHeightKey.self) { legendHeight = $0 }
                             .frame(maxWidth: .infinity, alignment: .topLeading)
                             .frame(height: min(legendHeight, Self.legendMaxHeight))
-                            let hiddenOutliers = autoHidden.intersection(hidden).count
-                            if hiddenOutliers > 0 {
+                            let hiddenIds = hidden.intersection(ids)
+                            let hiddenOutliers = autoHidden.intersection(hiddenIds).count
+                            if !hiddenIds.isEmpty {
                                 HStack(spacing: 6) {
-                                    Text("\(hiddenOutliers) hidden: values far above the others.")
-                                    Button("Show") { hidden.subtract(autoHidden) }.buttonStyle(.plain)
+                                    Text(hiddenOutliers > 0
+                                         ? "\(hiddenIds.count) hidden: \(hiddenOutliers) far above the others, \(hiddenIds.count - hiddenOutliers) others"
+                                         : "\(hiddenIds.count) hidden")
+                                    if hiddenOutliers > 0 {
+                                        Button("Show") { hidden.subtract(autoHidden) }.buttonStyle(.plain)
+                                    }
                                 }
                                 .font(.caption).foregroundStyle(.secondary)
                             }
