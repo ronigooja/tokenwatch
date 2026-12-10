@@ -230,7 +230,7 @@ struct SnapshotCurvesView: View {
                 maxByEntity[point.entityId] = max(maxByEntity[point.entityId] ?? 0, point.value)
             }
             autoHidden = CurveOutliers.hiddenIds(maxByEntity: maxByEntity, ratio: Self.outlierRatio)
-            hidden = autoHidden
+            hidden = autoHidden.union(legendOrder(result.series).dropFirst(10))
             tipTask?.cancel()
             tipIds = autoHidden
             tipTask = Task {
