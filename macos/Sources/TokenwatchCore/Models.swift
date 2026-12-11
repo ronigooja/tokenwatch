@@ -454,9 +454,12 @@ public struct RuleConditions: Codable, Sendable {
     public let direction: RuleDirection?
     public let minUsd: Double?
     public let minBalanceChangePct: Double?
+    public let minUnits: Double?
 
     public init(coinsInclude: [String]?, coinsExclude: [String]?, entitiesInclude: [String]?,
-                entitiesExclude: [String]?, direction: RuleDirection?, minUsd: Double?, minBalanceChangePct: Double?) {
+                entitiesExclude: [String]?, direction: RuleDirection?, minUsd: Double?, minBalanceChangePct: Double?,
+                minUnits: Double? = nil) {
+        self.minUnits = minUnits
         self.coinsInclude = coinsInclude
         self.coinsExclude = coinsExclude
         self.entitiesInclude = entitiesInclude
