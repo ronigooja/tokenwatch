@@ -37,7 +37,7 @@ struct RulesView: View {
             .navigationTitle("Rules")
             .task { await action.load { rules = try await client.rules() } }
             .sheet(item: $edit) { record in
-                RuleForm(client: client, rule: record.rule) { rule in
+                RuleForm(client: client, rule: record.rule, preset: nil) { rule in
                     rules = (rules.filter { $0.id != rule.id } + [rule]).sorted { $0.id < $1.id }
                     selection = rule.id
                     edit = nil
@@ -52,10 +52,17 @@ struct RulesView: View {
     }
 }
 
+/// Opens the rule editor prefilled for a new rule. Identity is per request, so each menu action presents a fresh sheet.
+struct RulePresetRequest: Identifiable {
+    let id = UUID()
+    let preset: RulePreset
+}
+
 @MainActor
-private struct RuleForm: View {
+struct RuleForm: View {
     let client: APIClient
     let rule: Rule?
+    let preset: RulePreset?
     let onSave: (Rule) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var name = ""
@@ -69,6 +76,7 @@ private struct RuleForm: View {
     @State private var entities: [EntityRef] = []
     @State private var direction: RuleDirection?
     @State private var minUSD = ""
+    @State private var minUnits = ""
     @State private var minBalanceChange = ""
     @State private var level: Level?
     @State private var push = false
@@ -92,7 +100,7 @@ private struct RuleForm: View {
                 MultiPicker(title: "Exclude coin IDs", candidates: coinCandidates, values: $coinsExclude)
                 MultiPicker(title: "Include entity IDs", candidates: entityCandidates, values: $entitiesInclude)
                 MultiPicker(title: "Exclude entity IDs", candidates: entityCandidates, values: $entitiesExclude)
-                TextField("Minimum USD", text: $minUSD)
+                if source != .balanceDiff { TextField("Minimum USD", text: $minUSD) }
                 if let source {
                     Picker("Direction", selection: $direction) {
                         Text("Any").tag(nil as RuleDirection?)
@@ -101,7 +109,10 @@ private struct RuleForm: View {
                         }
                     }
                 }
-                if source == .balanceDiff { TextField("Minimum balance change (%)", text: $minBalanceChange) }
+                if source == .balanceDiff {
+                    TextField("Minimum units", text: $minUnits)
+                    TextField("Minimum balance change (%)", text: $minBalanceChange)
+                }
             }
             Section("Actions") {
                 Picker("Level", selection: $level) {
@@ -145,6 +156,11 @@ private struct RuleForm: View {
     }
 
     private func populate() {
+        if let preset {
+            name = preset.name; enabled = true; source = preset.source
+            coinsInclude = preset.coinIds; entitiesInclude = preset.entityIds
+            return
+        }
         guard let rule else { return }
         name = rule.name; enabled = rule.enabled; source = rule.source; level = rule.level; push = rule.push
         let fields = rule.conditions
@@ -154,6 +170,7 @@ private struct RuleForm: View {
         entitiesExclude = fields.entitiesExclude ?? []
         direction = fields.direction
         minUSD = fields.minUsd.map { String($0) } ?? ""
+        minUnits = fields.minUnits.map { String($0) } ?? ""
         minBalanceChange = fields.minBalanceChangePct.map { String($0) } ?? ""
         cooldown = rule.cooldownSeconds.map { String($0) } ?? ""
         merge = rule.mergeSeconds.map { String($0) } ?? ""
@@ -161,11 +178,14 @@ private struct RuleForm: View {
 
     private func save() async throws {
         guard let name = name.nonblank, let source, let level else { return }
-        let threshold = try (source == .balanceDiff ? minBalanceChange.nonnegative("Minimum balance change") : nil)
+        let balance = source == .balanceDiff
+        let usd = try (balance ? nil : minUSD.nonnegative("Minimum USD"))
+        let units = try (balance ? minUnits.nonnegative("Minimum units") : nil)
+        let threshold = try (balance ? minBalanceChange.nonnegative("Minimum balance change") : nil)
         let conditions = RuleConditions(coinsInclude: coinsInclude.isEmpty ? nil : coinsInclude, coinsExclude: coinsExclude.isEmpty ? nil : coinsExclude,
                                         entitiesInclude: entitiesInclude.isEmpty ? nil : entitiesInclude, entitiesExclude: entitiesExclude.isEmpty ? nil : entitiesExclude,
-                                        direction: direction, minUsd: try minUSD.nonnegative("Minimum USD"),
-                                        minBalanceChangePct: threshold)
+                                        direction: direction, minUsd: usd,
+                                        minBalanceChangePct: threshold, minUnits: units)
         let input = RuleInput(name: name, enabled: enabled, source: source, conditions: conditions, level: level, push: push,
                               cooldownSeconds: try cooldown.nonnegative("Cooldown"), mergeSeconds: try merge.nonnegative("Merge window"))
         onSave(try await client.saveRule(input, id: rule?.id))
