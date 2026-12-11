@@ -8,6 +8,19 @@ public enum StreamMessage: Sendable {
     case event(Event), account(Account), accountDeleted(String), resync, ignored
 }
 
+private final class ResumeOnce: @unchecked Sendable {
+    private let lock = NSLock()
+    private var claimed = false
+
+    func claim() -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        if claimed { return false }
+        claimed = true
+        return true
+    }
+}
+
 private struct StreamEnvelope: Decodable {
     let message: StreamMessage
     private enum Keys: String, CodingKey { case type, data }
@@ -91,7 +104,9 @@ public struct EventStream: Sendable {
         try await withThrowingTaskGroup(of: Void.self) { tasks in
             tasks.addTask {
                 try await withCheckedThrowingContinuation { (reply: CheckedContinuation<Void, Error>) in
+                    let once = ResumeOnce()
                     socket.sendPing { error in
+                        guard once.claim() else { return }
                         if let error { reply.resume(throwing: error) }
                         else { reply.resume() }
                     }
