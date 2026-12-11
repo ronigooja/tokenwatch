@@ -286,7 +286,7 @@ def test_entities_from_snapshots(settings):
         assert client.get("/entities", params={"q": "Old Name"}).json() == []
         assert client.get("/entities", params={"q": "%"}).json() == []
         assert client.get("/entities", params={"limit": 0}).status_code == 422
-        assert client.get("/entities", params={"limit": 201}).status_code == 422
+        assert client.get("/entities", params={"limit": 5001}).status_code == 422
 
 
 def test_snapshot_coin_changes_match_daily_entities(settings):

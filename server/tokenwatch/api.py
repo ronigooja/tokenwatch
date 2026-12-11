@@ -339,7 +339,7 @@ def create_app(settings=None, upstream=None, *, catalog_transport=None, run_sche
     resource(app, "rules", Rule, s.RuleInput, s.RuleOut, generated=True, key_type=int, validate_update=validate_rule_update)
 
     @app.get("/entities", response_model=list[s.EntityRef], dependencies=auth, operation_id="list_entities")
-    def list_entities(db: DB, q: str | None = None, limit: Annotated[int, Query(ge=1, le=200)] = 50):
+    def list_entities(db: DB, q: str | None = None, limit: Annotated[int, Query(ge=1, le=5000)] = 50):
         rows = db.execute(text("""
             WITH ids AS (SELECT DISTINCT entity_id FROM snapshot_rows), entities AS (
                 SELECT ids.entity_id AS id,

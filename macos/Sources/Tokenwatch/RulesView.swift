@@ -66,7 +66,7 @@ private struct RuleForm: View {
     @State private var entitiesInclude: [String] = []
     @State private var entitiesExclude: [String] = []
     @State private var coins: [Coin] = []
-    @State private var entities: [String] = []
+    @State private var entities: [EntityRef] = []
     @State private var direction: RuleDirection?
     @State private var minUSD = ""
     @State private var minBalanceChange = ""
@@ -128,10 +128,9 @@ private struct RuleForm: View {
             .onAppear { populate() }
             .task {
                 async let loadedCoins = try? client.coins()
-                async let loadedTransfers = try? client.transfers()
+                async let loadedEntities = try? client.entities(limit: 5000)
                 coins = await loadedCoins ?? []
-                let transfers = await loadedTransfers ?? []
-                entities = Array(Set(transfers.flatMap { [$0.fromEntity, $0.toEntity].compactMap { $0 } }.filter { !$0.isEmpty })).sorted()
+                entities = await loadedEntities ?? []
             }
     }
 
@@ -140,7 +139,9 @@ private struct RuleForm: View {
     }
 
     private var entityCandidates: [MultiPicker.Candidate] {
-        entities.map { .init(id: $0, label: $0, chip: $0) }
+        entities.map { entity in
+            .init(id: entity.id, label: entity.name.map { "\($0) · \(entity.id)" } ?? entity.id, chip: entity.name ?? entity.id)
+        }
     }
 
     private func populate() {

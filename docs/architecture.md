@@ -60,7 +60,7 @@ A subscription owns its coin's `transfers` job: saving it creates a missing job 
 
 ## Entity balance snapshots
 
-Authenticated `GET /entities` lists distinct snapshot entity IDs, their most recent non-null name and their latest snapshot type, ordered by name and ID. `q` filters IDs or names by case-insensitive substring; `limit` defaults to 50 and is capped at 200. The entity index supports lookups, but substring filtering and sorting can be slow on large histories.
+Authenticated `GET /entities` lists distinct snapshot entity IDs, their most recent non-null name and their latest snapshot type, ordered by name and ID. `q` filters IDs or names by case-insensitive substring; `limit` defaults to 50 and is capped at 5000.
 
 The read-only snapshot MCP server is documented in [mcp/README.md](../mcp/README.md).
 
