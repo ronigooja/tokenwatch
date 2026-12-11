@@ -338,6 +338,25 @@ def create_app(settings=None, upstream=None, *, catalog_transport=None, run_sche
              remove=remove_job, after_save=sync_job_subscription)
     resource(app, "rules", Rule, s.RuleInput, s.RuleOut, generated=True, key_type=int, validate_update=validate_rule_update)
 
+    @app.get("/entities", response_model=list[s.EntityRef], dependencies=auth, operation_id="list_entities")
+    def list_entities(db: DB, q: str | None = None, limit: Annotated[int, Query(ge=1, le=200)] = 50):
+        rows = db.execute(text("""
+            WITH ids AS (SELECT DISTINCT entity_id FROM snapshot_rows), entities AS (
+                SELECT ids.entity_id AS id,
+                    (SELECT r.entity_name FROM snapshot_rows r JOIN snapshots s ON s.id = r.snapshot_id
+                     WHERE r.entity_id = ids.entity_id AND r.entity_name IS NOT NULL
+                     ORDER BY s.created_at DESC, s.id DESC LIMIT 1) AS name,
+                    (SELECT r.entity_type FROM snapshot_rows r JOIN snapshots s ON s.id = r.snapshot_id
+                     WHERE r.entity_id = ids.entity_id
+                     ORDER BY s.created_at DESC, s.id DESC LIMIT 1) AS entity_type
+                FROM ids
+            )
+            SELECT id, name, entity_type FROM entities
+            WHERE :q IS NULL OR instr(lower(id), lower(:q)) > 0 OR instr(lower(name), lower(:q)) > 0
+            ORDER BY name, id LIMIT :limit
+        """), {"q": q, "limit": limit}).mappings().all()
+        return rows
+
     @app.get("/coins", response_model=list[s.CoinOut], dependencies=auth, operation_id="list_coins")
     def list_coins(db: DB, status: s.CoinStatus | None = None,
                    price_check_status: str | None = None):

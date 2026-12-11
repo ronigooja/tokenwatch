@@ -260,6 +260,35 @@ def test_restart_after_unsettled_reservation_waits_a_fresh_slot(core, settings):
     asyncio.run(run())
 
 
+def test_entities_from_snapshots(settings):
+    app = create_app(settings, run_scheduler=False)
+    with TestClient(app) as client:
+        assert client.get("/entities").status_code == 401
+        client.headers.update({"Authorization": "Bearer test-token"})
+        assert client.get("/entities").json() == []
+        with app.state.store.begin() as db:
+            db.add_all([Snapshot(id=1, created_at=datetime(2026, 1, 2), interval="7d", truncated=False),
+                        Snapshot(id=2, created_at=datetime(2026, 1, 1), interval="7d", truncated=False),
+                        Snapshot(id=3, created_at=datetime(2026, 1, 3), interval="7d", truncated=False)])
+            db.flush()
+            db.add_all([SnapshotRow(snapshot_id=1, entity_id="alpha", entity_name="New Name", entity_type="fund"),
+                        SnapshotRow(snapshot_id=2, entity_id="alpha", entity_name="Old Name", entity_type="old"),
+                        SnapshotRow(snapshot_id=3, entity_id="alpha", entity_type="exchange"),
+                        SnapshotRow(snapshot_id=1, entity_id="beta", entity_name="New Name"),
+                        SnapshotRow(snapshot_id=1, entity_id="null")])
+        assert client.get("/entities").json() == [
+            {"id": "null", "name": None, "entity_type": None},
+            {"id": "alpha", "name": "New Name", "entity_type": "exchange"},
+            {"id": "beta", "name": "New Name", "entity_type": None},
+        ]
+        assert [e["id"] for e in client.get("/entities", params={"q": "NEW", "limit": 1}).json()] == ["alpha"]
+        assert [e["id"] for e in client.get("/entities", params={"q": "ET"}).json()] == ["beta"]
+        assert client.get("/entities", params={"q": "Old Name"}).json() == []
+        assert client.get("/entities", params={"q": "%"}).json() == []
+        assert client.get("/entities", params={"limit": 0}).status_code == 422
+        assert client.get("/entities", params={"limit": 201}).status_code == 422
+
+
 def test_snapshot_coin_changes_match_daily_entities(settings):
     app = create_app(settings, run_scheduler=False)
     with TestClient(app, headers={"Authorization": "Bearer test-token"}) as client:

@@ -209,6 +209,12 @@ public struct Transfer: Codable, Sendable, Identifiable {
     public let gap: Bool
 }
 
+public struct EntityRef: Codable, Sendable, Hashable, Identifiable {
+    public let id: String
+    public let name: String?
+    public let entityType: String?
+}
+
 public struct SnapshotCurvePoint: Codable, Sendable {
     public let at: Date
     public let entityId: String

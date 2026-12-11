@@ -246,6 +246,12 @@ public struct APIClient: Sendable {
         try await decode(request(["events", String(id), "read"], method: "PUT", body: ReadInput(read: read)))
     }
 
+    public func entities(query: String? = nil, limit: Int = 50) async throws -> [EntityRef] {
+        var items = [URLQueryItem(name: "limit", value: String(limit))]
+        if let query { items.append(URLQueryItem(name: "q", value: query)) }
+        return try await decode(request(["entities"], query: items))
+    }
+
     public func transfers(_ filter: TransferFilter = .init()) async throws -> [Transfer] {
         try await decode(request(["transfers"], query: filter.queryItems))
     }

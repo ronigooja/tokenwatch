@@ -428,6 +428,7 @@ def open_store(path: Path):
             connection.exec_driver_sql("ALTER TABLE snapshot_rows DROP COLUMN token_balances")
         if version < 15:
             connection.exec_driver_sql("CREATE INDEX IF NOT EXISTS ix_snapshots_created_at ON snapshots (created_at)")
+        connection.exec_driver_sql("CREATE INDEX IF NOT EXISTS ix_snapshot_rows_entity_id_snapshot_id ON snapshot_rows (entity_id, snapshot_id)")
         connection.execute(text("PRAGMA user_version=15"))
         connection.commit()
         connection.execute(text("PRAGMA foreign_keys=ON"))

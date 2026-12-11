@@ -60,6 +60,8 @@ A subscription owns its coin's `transfers` job: saving it creates a missing job 
 
 ## Entity balance snapshots
 
+Authenticated `GET /entities` lists distinct snapshot entity IDs, their most recent non-null name and their latest snapshot type, ordered by name and ID. `q` filters IDs or names by case-insensitive substring; `limit` defaults to 50 and is capped at 200. The entity index supports lookups, but substring filtering and sorting can be slow on large histories.
+
 The read-only snapshot MCP server is documented in [mcp/README.md](../mcp/README.md).
 
 The singleton `snapshots` job uses any eligible account and stores its non-negative integer `balance_min` floor in job options. It issues one [balance request](arkham-upstream.md#endpoints) per slot, without trying a second account on failure. Eligible targets are supported, nonexcluded, mapped catalog coins, grouped by their exact Arkham pricing ID without chain filters. Selection tries never-attempted IDs first, then the least recently attempted, with ties broken by exact ID. A dispatched failure advances the rotation but does not store a snapshot. In-flight results keep the pricing ID requested, even if catalog eligibility or mappings change before completion.

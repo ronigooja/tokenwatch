@@ -391,6 +391,12 @@ class SnapshotOut(Schema):
     truncated: bool
 
 
+class EntityRef(Schema):
+    id: str
+    name: str | None
+    entity_type: str | None
+
+
 class SnapshotRowOut(Schema):
     entity_id: str
     entity_name: str | None

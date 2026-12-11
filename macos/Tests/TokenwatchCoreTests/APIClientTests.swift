@@ -15,6 +15,10 @@ private final class StubProtocol: URLProtocol {
         let query = components?.queryItems ?? []
         let encodedPath = components?.percentEncodedPath ?? ""
         switch (request.httpMethod, url.path) {
+        case ("GET", "/fixture/entities"):
+            let valid = authorized && Set(query) == [.init(name: "q", value: "A+B"), .init(name: "limit", value: "200")] && url.absoluteString.contains("A%2BB")
+            status = valid ? 200 : 422
+            body = valid ? #"[{"id":"a","name":"Alpha","entity_type":"exchange"},{"id":"b","name":null,"entity_type":null}]"# : "{}"
         case ("GET", "/fixture/transfers"):
             let names = Set(query.map(\.name))
             let expected: Set<String> = ["coin_id", "start", "end", "min_usd", "max_usd", "direction", "entity",
@@ -336,6 +340,15 @@ final class APIClientTests: XCTestCase {
         config.protocolClasses = [StubProtocol.self]
         return try APIClient(server: XCTUnwrap(URL(string: "https://tokenwatch.invalid/fixture")), token: token,
                              session: URLSession(configuration: config))
+    }
+
+    func testEntitiesRequestAndDecode() async throws {
+        let entities = try await client().entities(query: "A+B", limit: 200)
+        XCTAssertEqual(entities.map(\.id), ["a", "b"])
+        XCTAssertEqual(entities[0].name, "Alpha")
+        XCTAssertEqual(entities[0].entityType, "exchange")
+        XCTAssertNil(entities[1].name)
+        XCTAssertNil(entities[1].entityType)
     }
 
     func testTransferRequestAndDecode() async throws {
