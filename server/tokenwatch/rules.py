@@ -30,8 +30,11 @@ def matches(conditions: dict, coin_id: str, data: dict) -> bool:
         return False
     if data.get("from_label") in (conditions.get("from_labels_exclude") or ()):
         return False
-    for condition, field in (("min_usd", "usd"), ("min_balance_change_pct", "balance_change_pct")):
+    for condition, field in (("min_usd", "usd"), ("min_balance_change_pct", "balance_change_pct"),
+                             ("min_units", "change_units")):
         threshold = conditions.get(condition)
+        if condition == "min_balance_change_pct" and data.get("new") is True:
+            continue
         if threshold is not None and (data.get(field) is None or abs(data[field]) < threshold):
             return False
     threshold = conditions.get("min_usd_exclusive")

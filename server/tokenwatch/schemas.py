@@ -233,6 +233,7 @@ class RuleConditions(Schema):
     direction: TransferDirection | Literal["increase", "decrease"] | None = None
     min_usd: NonNegative | None = None
     min_balance_change_pct: NonNegative | None = None
+    min_units: NonNegative | None = None
     min_usd_exclusive: Annotated[
         NonNegative, Field(description="Require the USD value to be strictly greater than this threshold.")
     ] | None = None
@@ -265,8 +266,12 @@ class RuleInput(Schema):
         direction = self.conditions.direction
         if direction and ((direction in {"increase", "decrease"}) != (self.source == "balance_diff")):
             raise ValueError("direction does not match trigger source")
-        if self.source == "transfer" and self.conditions.min_balance_change_pct is not None:
+        if self.source == "transfer" and (self.conditions.min_balance_change_pct is not None or
+                                          self.conditions.min_units is not None):
             raise ValueError("balance change threshold requires a balance_diff rule")
+        if self.source == "balance_diff" and (self.conditions.min_usd is not None or
+                                              self.conditions.min_usd_exclusive is not None):
+            raise ValueError("USD thresholds require a transfer rule")
         if self.source != "transfer" and any(getattr(self.conditions, field) is not None
                                              for field in TRANSFER_RULE_CONDITIONS):
             raise ValueError("address conditions and transfer cutoff require a transfer rule")

@@ -4535,6 +4535,18 @@
             ],
             "title": "Min Balance Change Pct"
           },
+          "min_units": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Units"
+          },
           "min_usd_exclusive": {
             "anyOf": [
               {

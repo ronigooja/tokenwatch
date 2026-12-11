@@ -60,6 +60,8 @@ A subscription owns its coin's `transfers` job: saving it creates a missing job 
 
 ## Entity balance snapshots
 
+Balance-difference rules compare each current entity's unit balance with the immediately preceding automatic snapshot for the same pricing ID, ordered by creation time and ID. The first snapshot emits no events; missing current balances and entities absent from the current snapshot are ignored. A missing or nonpositive previous balance makes the entity new, with an increase direction, a null percentage and a unit change equal to its current balance, even if the preceding snapshot was truncated. Otherwise the percentage is the unit change divided by the previous balance times 100; unchanged balances emit no events. `min_units` applies to the absolute unit change; `min_balance_change_pct` applies to the absolute percentage except for new entities. USD thresholds are transfer-only. Each coin currently mapped to the pricing ID is evaluated separately, including ineligible coins, so coin filters and deduplication apply independently per coin. Event data contains `coin_id`, `pricing_id`, `entity_id`, `entity_name`, `entities`, `balance_unit`, `previous_balance_unit`, `change_units`, `balance_change_pct`, `new`, `direction`, `snapshot_id`, and `time`.
+
 Authenticated `GET /entities` lists distinct snapshot entity IDs, their most recent non-null name and their latest snapshot type, ordered by name and ID. `q` filters IDs or names by case-insensitive substring; `limit` defaults to 50 and is capped at 5000.
 
 The read-only snapshot MCP server is documented in [mcp/README.md](../mcp/README.md).

@@ -1,3 +1,4 @@
+import json
 import math
 import time
 from datetime import datetime, timezone
@@ -112,6 +113,36 @@ def eligible_coins():
 def snapshot_coins():
     return eligible_coins().with_only_columns(Coin.pricing_id.label("id"), func.min(Coin.symbol).label("symbol")).where(
         Coin.pricing_id != "").group_by(Coin.pricing_id).subquery()
+
+
+def evaluate_snapshot(db, snapshot, rows):
+    previous = db.scalar(select(Snapshot).where(
+        Snapshot.automatic_pricing_id == snapshot.automatic_pricing_id,
+        (Snapshot.created_at < snapshot.created_at) | ((Snapshot.created_at == snapshot.created_at) & (Snapshot.id < snapshot.id)),
+    ).order_by(Snapshot.created_at.desc(), Snapshot.id.desc()).limit(1))
+    if previous is None:
+        return
+    balances = {row.entity_id: row.balance_unit for row in db.scalars(
+        select(SnapshotRow).where(SnapshotRow.snapshot_id == previous.id))}
+    coin_ids = db.scalars(select(Coin.id).where(Coin.pricing_id == snapshot.automatic_pricing_id).order_by(Coin.id)).all()
+    for row in rows:
+        current = row["balance_unit"]
+        if current is None:
+            continue
+        old = balances.get(row["entity_id"])
+        new = old is None or old <= 0
+        change = current if new else current - old
+        if not new and change == 0:
+            continue
+        data = {"pricing_id": snapshot.automatic_pricing_id, "entity_id": row["entity_id"],
+                "entity_name": row["entity_name"], "entities": [row["entity_id"]],
+                "balance_unit": current, "previous_balance_unit": old, "change_units": change,
+                "balance_change_pct": None if new else change / old * 100, "new": new,
+                "direction": "increase" if new or change > 0 else "decrease",
+                "snapshot_id": snapshot.id, "time": snapshot.created_at.isoformat() + "Z"}
+        source_id = json.dumps([snapshot.id, row["entity_id"]])
+        for coin_id in coin_ids:
+            evaluate(db, "balance_diff", source_id, coin_id, {**data, "coin_id": coin_id})
 
 
 class Collectors:
@@ -282,6 +313,7 @@ class Collectors:
             db.add(snapshot)
             db.flush()
             db.add_all(SnapshotRow(snapshot_id=snapshot.id, **row) for row in rows)
+            evaluate_snapshot(db, snapshot, rows)
             capture = db.get(SnapshotCapture, pricing_id)
             if capture is None:
                 capture = SnapshotCapture(pricing_id=pricing_id, last_attempt_at=None)
