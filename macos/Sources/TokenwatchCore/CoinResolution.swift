@@ -15,6 +15,11 @@ public enum CoinResolution: Equatable, Sendable {
 
     public static func label(_ coin: Coin) -> String { "\(coin.symbol) · \(coin.id)" }
 
+    /// Coin IDs whose Arkham pricing ID equals a snapshot coin ID, in catalog order. Empty when none match.
+    public static func coinIds(pricingId: String, coins: [Coin]) -> [String] {
+        coins.filter { $0.pricingId == pricingId }.map(\.id)
+    }
+
     /// Matches an exact id or label first, then a symbol that names exactly one coin (case-insensitive).
     public static func resolve(text: String, coins: [Coin]) -> CoinResolution {
         let query = text.trimmingCharacters(in: .whitespaces)

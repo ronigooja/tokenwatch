@@ -73,6 +73,7 @@ private struct CurveLegendItem: View {
     let color: Color
     let visible: Bool
     let toggle: () -> Void
+    let addRule: () -> Void
     @State private var hovering = false
 
     var body: some View {
@@ -87,6 +88,9 @@ private struct CurveLegendItem: View {
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
+        .contextMenu {
+            Button("Add rule for this entity…", action: addRule)
+        }
         .accessibilityLabel("\(name), \(visible ? "shown" : "hidden")")
     }
 }
@@ -141,6 +145,8 @@ struct SnapshotCurvesView: View {
     @State private var visibleSeconds: TimeInterval?
     @State private var hasSnapshot = false
     @State private var loaded = false
+    @State private var ruleAction = ActionState()
+    @State private var rulePreset: RulePresetRequest?
     let initialAction: ActionState
     @Binding var curveAction: ActionState
     @AppStorage(DisplayTimeZone.storageKey) private var displayOffset = DisplayTimeZone.defaultOffsetSeconds
@@ -214,6 +220,19 @@ struct SnapshotCurvesView: View {
         }
     }
 
+    /// Resolves this snapshot coin's pricing ID to rule coin IDs by fetching `/coins`; shows an error when none match.
+    private func addRule(entityId: String, entityName: String?) {
+        ruleAction.run {
+            let coins = try await client.coins()
+            let coinIds = CoinResolution.coinIds(pricingId: coin.id, coins: coins)
+            guard let preset = RulePreset.balanceDiff(coinIds: coinIds, entityId: entityId, coinSymbol: coin.symbol,
+                                                      entityName: entityName) else {
+                throw InputError("No coin matches this snapshot coin.")
+            }
+            rulePreset = RulePresetRequest(preset: preset)
+        }
+    }
+
     private func loadCurve(_ request: CurveRequest) async {
         let action = ActionState()
         curveAction = action
@@ -247,6 +266,7 @@ struct SnapshotCurvesView: View {
             } else if loaded {
                 VStack(alignment: .leading, spacing: Metrics.gap) {
                     SnapshotStatusLine(action: curveAction, showsProgress: false)
+                    SnapshotStatusLine(action: ruleAction, showsProgress: false)
                     if let curve {
                         if plot.isEmpty && !curveAction.busy {
                             Text("No data in range.").foregroundStyle(.secondary)
@@ -265,9 +285,9 @@ struct SnapshotCurvesView: View {
                             ScrollView(.vertical) {
                                 LegendFlow {
                                     ForEach(Array(ids.enumerated()), id: \.element) { index, id in
-                                        CurveLegendItem(name: names[id] ?? id, color: range[index], visible: !hidden.contains(id)) {
+                                        CurveLegendItem(name: names[id] ?? id, color: range[index], visible: !hidden.contains(id), toggle: {
                                             if hidden.contains(id) { hidden.remove(id) } else { hidden.insert(id) }
-                                        }
+                                        }, addRule: { addRule(entityId: id, entityName: names[id]) })
                                     }
                                 }
                                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -370,6 +390,9 @@ struct SnapshotCurvesView: View {
         .task(id: CurveRequest(granularity: granularity, utcOffsetSeconds: displayOffset, loaded: loaded)) {
             guard loaded, hasSnapshot else { return }
             await loadCurve(CurveRequest(granularity: granularity, utcOffsetSeconds: displayOffset, loaded: loaded))
+        }
+        .sheet(item: $rulePreset) { request in
+            RuleForm(client: client, rule: nil, preset: request.preset) { _ in rulePreset = nil }
         }
     }
 }
